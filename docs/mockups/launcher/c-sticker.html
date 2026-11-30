@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Launcher mockup C: Sticker</title>
+<link rel="stylesheet" href="common.css">
+<style>
+/* C "Sticker": m1c's night with its paint smears behind; the state is one of m1c's game stickers
+   (wobbly outline and glow in the state's colour), the bunny peeking over its corner; the links
+   sit quietly in a strip at the foot, after "Want to help?". */
+.c{background:var(--bg);color:var(--text)}
+.smears{position:absolute;inset:0;overflow:hidden;pointer-events:none;mix-blend-mode:screen}
+.smears i{position:absolute;display:block;border-radius:999px;filter:url(#rough2);opacity:.32;transform:rotate(-24deg)}
+.smears i:nth-child(1){width:520px;height:90px;left:-230px;top:40px;background:linear-gradient(90deg,var(--yellow),var(--mint))}
+.smears i:nth-child(2){width:560px;height:100px;right:-260px;top:150px;background:linear-gradient(90deg,var(--blue),var(--purple))}
+.smears i:nth-child(3){width:420px;height:70px;left:-160px;top:270px;background:linear-gradient(90deg,var(--purple),var(--pink))}
+.sticker{position:absolute;left:44px;right:44px;top:42px;height:228px;border-radius:24px;padding:22px 26px 20px 26px;display:grid;align-content:start;gap:8px;isolation:isolate;
+  background:linear-gradient(180deg,#24184a,var(--card));box-shadow:0 0 40px -10px var(--c),0 8px 0 #07030f;transform:rotate(-.8deg)}
+.sticker::before{content:"";position:absolute;inset:-5px;border:5px solid var(--c);border-radius:28px;filter:url(#wobble);pointer-events:none;z-index:2}
+.ok{--c:var(--mint)} .busy{--c:var(--yellow)} .err{--c:var(--pink)} .none{--c:var(--purple)}
+.bun{position:absolute;right:-22px;top:-30px;width:78px;height:78px;border-radius:20px;border:4px solid var(--yellow);transform:rotate(8deg);box-shadow:0 0 24px -4px var(--yellow);z-index:3}
+.pill{justify-self:start;font:800 11px/1 var(--body);text-transform:uppercase;letter-spacing:.08em;padding:6px 10px 5px;border-radius:99px;color:var(--ink);background:var(--c)}
+.none .pill{color:#fff}
+.sticker h3{font:900 27px/1.05 var(--round);margin:0;color:#fff;padding-right:50px}
+.sticker h3 small{display:block;font:800 15px/1.2 var(--body);color:var(--c);margin-top:4px}
+.sticker p{margin:0;color:var(--dim)}
+.sticker p b{color:var(--text);font-weight:600}
+.bar{height:18px;border-radius:99px;background:#2a1d4d;border:2px solid #3b2a6b;overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;width:64%;border-radius:99px;background:linear-gradient(90deg,#fff27a,var(--yellow) 45%,var(--orange));box-shadow:0 0 14px -2px var(--yellow)}
+.btn{justify-self:start;margin-top:6px;font:900 14px/1 var(--round);padding:9px 16px 8px;border:3px solid var(--c);border-radius:12px;color:var(--text);text-decoration:none}
+.foot{position:absolute;left:0;right:0;bottom:0;height:52px;display:flex;align-items:center;justify-content:center;gap:16px;background:#0b0616;font:900 15px/1 var(--round)}
+.foot::before{content:"";position:absolute;top:0;left:0;right:0;height:3px;background:linear-gradient(90deg,var(--yellow),var(--mint),var(--blue),var(--purple))}
+.foot span{color:var(--dim);font:600 13px/1 var(--body)}
+.foot a{text-decoration:none;padding:7px 12px 6px;border-radius:99px;border:2px solid currentColor}
+.foot a.discord{color:var(--blue)} .foot a.patreon{color:var(--pink)} .foot a.kofi{color:var(--yellow)}
+</style>
+</head>
+<body class="sheet">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="rough2" x="-10%" y="-30%" width="120%" height="160%"><feTurbulence type="fractalNoise" baseFrequency="0.03 0.15" numOctaves="3" seed="5"/><feDisplacementMap in="SourceGraphic" scale="30"/></filter>
+  <filter id="wobble"><feTurbulence type="fractalNoise" baseFrequency="0.045" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="4"/></filter>
+</svg>
+<h1>Mockup C: Sticker</h1>
+<p class="note">The most m1c of the three: the night background with paint smears, the state as a game sticker whose outline takes the state's colour, the bunny on its corner. Discord, Patreon and Ko-fi sit in a quiet strip at the foot after "Want to help?". Each link goes through its counted address with <code>?src=launcher</code>. The game, folder, version and file sizes are sample text.</p>
+<div class="states">
+
+<section class="state"><h2>1 · Game found, mod up to date</h2>
+<div class="win"><div class="titlebar"><img src="img/ffb-icon-256.png" alt=""><span class="t">FFB Co-op v3</span><span class="ctl">&#x2013;</span><span class="ctl dis">&#x2610;</span><span class="ctl">&#x2715;</span></div>
+<div class="client c">
+  <div class="smears" aria-hidden="true"><i></i><i></i><i></i></div>
+  <article class="sticker ok"><img class="bun" src="img/ffb-icon-256.png" alt="The FFB bunny">
+    <span class="pill">Up to date</span>
+    <h3>Mewgenics Co-op<small>Mod version 77.0.2</small></h3>
+    <p>Found in D:\SteamLibrary\steamapps\common\Mewgenics</p>
+    <p><b>Starting the game…</b> This window closes when it is up.</p>
+  </article>
+  <nav class="foot"><span>Want to help?</span><a class="discord" href="https://discord.ffbcoop.com/?src=launcher">Discord</a><a class="patreon" href="https://patreon.ffbcoop.com/?src=launcher">Patreon</a><a class="kofi" href="https://donate.ffbcoop.com/?src=launcher">Ko-fi</a></nav>
+</div></div></section>
+
+<section class="state"><h2>2 · Downloading the mod</h2>
+<div class="win"><div class="titlebar"><img src="img/ffb-icon-256.png" alt=""><span class="t">FFB Co-op v3</span><span class="ctl">&#x2013;</span><span class="ctl dis">&#x2610;</span><span class="ctl">&#x2715;</span></div>
+<div class="client c">
+  <div class="smears" aria-hidden="true"><i></i><i></i><i></i></div>
+  <article class="sticker busy"><img class="bun" src="img/ffb-icon-256.png" alt="The FFB bunny">
+    <span class="pill">Updating</span>
+    <h3>Mewgenics Co-op<small>Getting version 77.0.2</small></h3>
+    <div class="bar"><i></i></div>
+    <p><b>mewcoop.dll</b> · 3.1 of 4.8 MB · file 2 of 3</p>
+  </article>
+  <nav class="foot"><span>Want to help?</span><a class="discord" href="https://discord.ffbcoop.com/?src=launcher">Discord</a><a class="patreon" href="https://patreon.ffbcoop.com/?src=launcher">Patreon</a><a class="kofi" href="https://donate.ffbcoop.com/?src=launcher">Ko-fi</a></nav>
+</div></div></section>
+
+<section class="state"><h2>3 · Offline, nothing installed yet</h2>
+<div class="win"><div class="titlebar"><img src="img/ffb-icon-256.png" alt=""><span class="t">FFB Co-op v3</span><span class="ctl">&#x2013;</span><span class="ctl dis">&#x2610;</span><span class="ctl">&#x2715;</span></div>
+<div class="client c">
+  <div class="smears" aria-hidden="true"><i></i><i></i><i></i></div>
+  <article class="sticker err"><img class="bun" src="img/ffb-icon-256.png" alt="The FFB bunny">
+    <span class="pill">Offline</span>
+    <h3>Could not reach ffbcoop.com</h3>
+    <p>FFB Co-op is not installed in <b>D:\Games\Mewgenics</b> yet. Connect to the internet and start it again.</p>
+    <a class="btn" href="#">Close</a>
+  </article>
+  <nav class="foot"><span>Want to help?</span><a class="discord" href="https://discord.ffbcoop.com/?src=launcher">Discord</a><a class="patreon" href="https://patreon.ffbcoop.com/?src=launcher">Patreon</a><a class="kofi" href="https://donate.ffbcoop.com/?src=launcher">Ko-fi</a></nav>
+</div></div></section>
+
+<section class="state"><h2>4 · No game here</h2>
+<div class="win"><div class="titlebar"><img src="img/ffb-icon-256.png" alt=""><span class="t">FFB Co-op v3</span><span class="ctl">&#x2013;</span><span class="ctl dis">&#x2610;</span><span class="ctl">&#x2715;</span></div>
+<div class="client c">
+  <div class="smears" aria-hidden="true"><i></i><i></i><i></i></div>
+  <article class="sticker none"><img class="bun" src="img/ffb-icon-256.png" alt="The FFB bunny">
+    <span class="pill">No game here</span>
+    <h3>No FFB modded game in this folder</h3>
+    <p>Looked in <b>C:\Users\Player\Downloads</b> for: Mewgenics.exe. Put FFB Co-op.exe next to the game's exe and start it again.</p>
+    <a class="btn" href="#">Close</a>
+  </article>
+  <nav class="foot"><span>Want to help?</span><a class="discord" href="https://discord.ffbcoop.com/?src=launcher">Discord</a><a class="patreon" href="https://patreon.ffbcoop.com/?src=launcher">Patreon</a><a class="kofi" href="https://donate.ffbcoop.com/?src=launcher">Ko-fi</a></nav>
+</div></div></section>
+
+</div>
+</body>
+</html>

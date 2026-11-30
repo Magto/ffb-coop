@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Launcher mockup A: Banner</title>
+<link rel="stylesheet" href="common.css">
+<style>
+/* A "Banner": the site's banner across the top, fading into m1c's night; the status in the middle;
+   the three links as m1c's "Want to help?" chips along the foot. */
+.a{background:var(--bg);color:var(--text)}
+.a .banner{position:absolute;inset:0 0 auto 0;height:140px}
+.a .banner img{width:100%;height:100%;object-fit:cover;display:block}
+.a .banner::after{content:"";position:absolute;inset:auto 0 0 0;height:34px;background:linear-gradient(transparent,var(--bg))}
+.a .status{position:absolute;top:140px;left:0;right:0;height:160px;padding:6px 26px 0;display:grid;align-content:start;gap:6px}
+.a .row{display:flex;align-items:center;gap:10px}
+.a h3{font:900 22px/1.1 var(--round);margin:0;color:#fff}
+.a p{margin:0;color:var(--dim)}
+.a p b{color:var(--text);font-weight:600}
+.pill{font:800 11px/1 var(--body);text-transform:uppercase;letter-spacing:.08em;padding:6px 9px 5px;border-radius:99px;color:var(--ink)}
+.pill.ok{background:var(--mint)} .pill.busy{background:var(--yellow)} .pill.err{background:var(--pink)} .pill.none{background:var(--purple);color:#fff}
+.bar{height:16px;border-radius:99px;background:#2a1d4d;border:2px solid #3b2a6b;overflow:hidden;margin-top:4px}
+.bar i{display:block;height:100%;width:64%;border-radius:99px;background:linear-gradient(90deg,#fff27a,var(--yellow) 45%,var(--orange));box-shadow:0 0 14px -2px var(--yellow)}
+.btn{justify-self:start;font:900 14px/1 var(--round);padding:9px 16px 8px;border:3px solid var(--text);border-radius:12px;color:var(--text);text-decoration:none;margin-top:4px}
+.dots::after{content:" ●●●";letter-spacing:2px;color:var(--mint);font-size:10px;vertical-align:2px}
+.a .links{position:absolute;left:0;right:0;bottom:0;height:60px;padding:0 18px 14px;display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.chip{--c:var(--text);display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;border:3px solid var(--c);border-radius:14px;background:var(--card);box-shadow:0 0 22px -8px var(--c);font:900 16px/1 var(--round);color:var(--c)}
+.chip.discord{--c:var(--blue)} .chip.patreon{--c:var(--pink)} .chip.kofi{--c:var(--yellow)}
+</style>
+</head>
+<body class="sheet">
+<h1>Mockup A: Banner</h1>
+<p class="note">The site's banner on top, the state in the middle, Discord, Patreon and Ko-fi as m1c's chips along the foot, always visible. Each link goes through its counted address with <code>?src=launcher</code>. The game, folder, version and file sizes are sample text.</p>
+<div class="states">
+
+<section class="state"><h2>1 · Game found, mod up to date</h2>
+<div class="win"><div class="titlebar"><img src="img/ffb-icon-256.png" alt=""><span class="t">FFB Co-op v3</span><span class="ctl">&#x2013;</span><span class="ctl dis">&#x2610;</span><span class="ctl">&#x2715;</span></div>
+<div class="client a">
+  <div class="banner"><img src="img/ffb-banner.png" alt="FFB Co-op Mods banner"></div>
+  <div class="status">
+    <div class="row"><span class="pill ok">Up to date</span></div>
+    <h3>Mewgenics Co-op 77.0.2</h3>
+    <p>Found <b>Mewgenics</b> in D:\SteamLibrary\steamapps\common\Mewgenics</p>
+    <p class="dots">Starting the game. This window closes when it is up</p>
+  </div>
+  <nav class="links"><a class="chip discord" href="https://discord.ffbcoop.com/?src=launcher">Discord</a><a class="chip patreon" href="https://patreon.ffbcoop.com/?src=launcher">Patreon</a><a class="chip kofi" href="https://donate.ffbcoop.com/?src=launcher">Ko-fi</a></nav>
+</div></div></section>
+
+<section class="state"><h2>2 · Downloading the mod</h2>
+<div class="win"><div class="titlebar"><img src="img/ffb-icon-256.png" alt=""><span class="t">FFB Co-op v3</span><span class="ctl">&#x2013;</span><span class="ctl dis">&#x2610;</span><span class="ctl">&#x2715;</span></div>
+<div class="client a">
+  <div class="banner"><img src="img/ffb-banner.png" alt="FFB Co-op Mods banner"></div>
+  <div class="status">
+    <div class="row"><span class="pill busy">Updating</span></div>
+    <h3>Mewgenics Co-op 77.0.2</h3>
+    <div class="bar"><i></i></div>
+    <p><b>mewcoop.dll</b> · 3.1 of 4.8 MB · file 2 of 3</p>
+  </div>
+  <nav class="links"><a class="chip discord" href="https://discord.ffbcoop.com/?src=launcher">Discord</a><a class="chip patreon" href="https://patreon.ffbcoop.com/?src=launcher">Patreon</a><a class="chip kofi" href="https://donate.ffbcoop.com/?src=launcher">Ko-fi</a></nav>
+</div></div></section>
+
+<section class="state"><h2>3 · Offline, nothing installed yet</h2>
+<div class="win"><div class="titlebar"><img src="img/ffb-icon-256.png" alt=""><span class="t">FFB Co-op v3</span><span class="ctl">&#x2013;</span><span class="ctl dis">&#x2610;</span><span class="ctl">&#x2715;</span></div>
+<div class="client a">
+  <div class="banner"><img src="img/ffb-banner.png" alt="FFB Co-op Mods banner"></div>
+  <div class="status">
+    <div class="row"><span class="pill err">Offline</span><h3>Could not reach ffbcoop.com</h3></div>
+    <p>FFB Co-op is not installed in <b>D:\Games\Mewgenics</b> yet. Connect to the internet and start it again.</p>
+    <a class="btn" href="#">Close</a>
+  </div>
+  <nav class="links"><a class="chip discord" href="https://discord.ffbcoop.com/?src=launcher">Discord</a><a class="chip patreon" href="https://patreon.ffbcoop.com/?src=launcher">Patreon</a><a class="chip kofi" href="https://donate.ffbcoop.com/?src=launcher">Ko-fi</a></nav>
+</div></div></section>
+
+<section class="state"><h2>4 · No game here</h2>
+<div class="win"><div class="titlebar"><img src="img/ffb-icon-256.png" alt=""><span class="t">FFB Co-op v3</span><span class="ctl">&#x2013;</span><span class="ctl dis">&#x2610;</span><span class="ctl">&#x2715;</span></div>
+<div class="client a">
+  <div class="banner"><img src="img/ffb-banner.png" alt="FFB Co-op Mods banner"></div>
+  <div class="status">
+    <div class="row"><span class="pill none">No game here</span><h3>No FFB modded game in this folder</h3></div>
+    <p>Looked in <b>C:\Users\Player\Downloads</b> for: Mewgenics.exe</p>
+    <p>Put FFB Co-op.exe next to the game's exe and start it again.</p>
+    <a class="btn" href="#">Close</a>
+  </div>
+  <nav class="links"><a class="chip discord" href="https://discord.ffbcoop.com/?src=launcher">Discord</a><a class="chip patreon" href="https://patreon.ffbcoop.com/?src=launcher">Patreon</a><a class="chip kofi" href="https://donate.ffbcoop.com/?src=launcher">Ko-fi</a></nav>
+</div></div></section>
+
+</div>
+</body>
+</html>

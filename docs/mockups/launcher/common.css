@@ -1,0 +1,29 @@
+/* Shared by the three launcher mockups (Magto/ffbcoop-server #57, R1): the page that lays the four
+   states out side by side, and a plain Windows 11 title bar around each one. The window itself is
+   560 x 360 CSS pixels under the title bar, fixed size, at 100% display scaling. Nothing here is
+   the launcher's design; each mockup's own <style> is. */
+:root{
+  --sky:#5db6e4; --ink:#051341; --paper:#fbfdff;
+  --yellow:#fbdd57; --orange:#ee8f3c; --mint:#52dfbe; --blue:#4099fb; --purple:#b56afa; --pink:#fd88a6;
+  --bg:#130b24; --card:#1d1336; --text:#f1ebff; --dim:#b9addb;
+  --round:ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold","Nunito","Segoe UI",system-ui,sans-serif;
+  --body:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;
+  --win-w:560px; --win-h:360px;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body.sheet{background:#2b2b2b;color:#ddd;font:14px/1.45 var(--body);padding:24px}
+.sheet h1{font:700 20px/1.2 var(--body);margin:0 0 4px;color:#fff}
+.sheet .note{margin:0 0 20px;color:#aaa;max-width:1160px}
+.states{display:grid;grid-template-columns:repeat(2,max-content);gap:28px 32px}
+.state>h2{font:600 13px/1 var(--body);margin:0 0 8px;color:#ccc;text-transform:uppercase;letter-spacing:.06em}
+
+/* The window: a Windows 11 title bar, then the launcher's own 560 x 360 client area. */
+.win{width:var(--win-w);border:1px solid #444;border-radius:8px;overflow:hidden;box-shadow:0 12px 32px rgba(0,0,0,.5)}
+.titlebar{height:32px;background:#202020;color:#fff;display:flex;align-items:center;gap:8px;padding-left:10px;font:12px/1 "Segoe UI",system-ui,sans-serif}
+.titlebar img{width:16px;height:16px}
+.titlebar .t{flex:1}
+.titlebar .ctl{width:46px;height:32px;display:grid;place-items:center;color:#ddd;font-size:13px}
+.titlebar .ctl.dis{color:#666}
+.client{width:100%;height:var(--win-h);position:relative;overflow:hidden;font:500 14px/1.45 var(--body)}
+.client a{color:inherit}

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Launcher mockup B: Side rail</title>
+<link rel="stylesheet" href="common.css">
+<style>
+/* B "Side rail": a narrow rail on the left with the bunny (as m1c's "Who are we?" picture), the
+   motto and the three links stacked; the game and its state fill the right, large. */
+.b{background:var(--bg);color:var(--text);display:grid;grid-template-columns:172px 1fr}
+.rail{position:relative;background:#0b0616;display:grid;grid-template-rows:auto auto 1fr;justify-items:center;padding:22px 16px 16px;gap:10px;overflow:hidden}
+.rail::after{content:"";position:absolute;top:0;bottom:0;right:0;width:4px;background:linear-gradient(var(--yellow),var(--mint),var(--blue),var(--purple))}
+.rail img{width:96px;height:96px;border-radius:22px;border:4px solid var(--yellow);transform:rotate(-5deg);box-shadow:0 0 26px -4px var(--yellow)}
+.motto{font:900 17px/1 var(--round);color:var(--yellow)}
+.rail nav{align-self:end;display:grid;gap:8px;width:100%}
+.rail a{--c:var(--text);display:block;text-decoration:none;font:900 15px/1 var(--round);color:var(--c);padding:9px 10px 8px;border-radius:10px;background:var(--card);border-left:5px solid var(--c)}
+.rail a.discord{--c:var(--blue)} .rail a.patreon{--c:var(--pink)} .rail a.kofi{--c:var(--yellow)}
+.main{position:relative;padding:30px 30px 24px;display:grid;align-content:start;gap:10px;overflow:hidden}
+.main::before{content:"";position:absolute;width:520px;height:90px;right:-200px;top:250px;border-radius:99px;background:linear-gradient(90deg,var(--blue),var(--purple));opacity:.22;transform:rotate(-24deg);filter:blur(2px)}
+.kicker{font:800 11px/1 var(--body);text-transform:uppercase;letter-spacing:.1em;color:var(--dim)}
+.main h3{font:900 34px/1.05 var(--round);margin:0;color:#fff;text-shadow:0 0 24px rgba(181,106,250,.55)}
+.main h3.long{font-size:26px}
+.main p{margin:0;color:var(--dim)}
+.main p b{color:var(--text);font-weight:600}
+.ver{justify-self:start;font:800 12px/1 var(--body);padding:7px 11px 6px;border-radius:99px;color:var(--ink);background:var(--mint)}
+.go{justify-self:start;margin-top:10px;font:900 17px/1 var(--round);padding:13px 20px 12px;border-radius:14px;color:var(--ink);background:linear-gradient(#fff27a,var(--yellow) 45%,var(--orange));box-shadow:0 4px 0 #7a3d08,0 0 24px -4px var(--yellow)}
+.bar{height:22px;border-radius:99px;background:#2a1d4d;border:2px solid #3b2a6b;overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;width:64%;border-radius:99px;background:linear-gradient(90deg,#fff27a,var(--yellow) 45%,var(--orange))}
+.pct{font:900 15px/1 var(--round);color:var(--yellow)}
+.btn{justify-self:start;margin-top:8px;font:900 15px/1 var(--round);padding:10px 18px 9px;border:3px solid var(--c,var(--text));border-radius:12px;color:var(--text);text-decoration:none}
+.err{--c:var(--pink)} .none{--c:var(--purple)}
+.err .kicker{color:var(--pink)} .none .kicker{color:#c9a2fd}
+</style>
+</head>
+<body class="sheet">
+<h1>Mockup B: Side rail</h1>
+<p class="note">A rail on the left keeps the bunny, the motto and Discord, Patreon and Ko-fi in every state; the right side is only the game and what is happening to it, large. Each link goes through its counted address with <code>?src=launcher</code>. The game, folder, version and file sizes are sample text.</p>
+<div class="states">
+
+<section class="state"><h2>1 · Game found, mod up to date</h2>
+<div class="win"><div class="titlebar"><img src="img/ffb-icon-256.png" alt=""><span class="t">FFB Co-op v3</span><span class="ctl">&#x2013;</span><span class="ctl dis">&#x2610;</span><span class="ctl">&#x2715;</span></div>
+<div class="client b">
+  <aside class="rail"><img src="img/ffb-icon-256.png" alt="The FFB bunny"><span class="motto">Grab a friend.</span>
+    <nav><a class="discord" href="https://discord.ffbcoop.com/?src=launcher">Discord</a><a class="patreon" href="https://patreon.ffbcoop.com/?src=launcher">Patreon</a><a class="kofi" href="https://donate.ffbcoop.com/?src=launcher">Ko-fi</a></nav></aside>
+  <div class="main">
+    <span class="kicker">Found in this folder</span>
+    <h3>Mewgenics</h3>
+    <span class="ver">Co-op mod 77.0.2 · up to date</span>
+    <p>D:\SteamLibrary\steamapps\common\Mewgenics</p>
+    <span class="go">Starting the game…</span>
+  </div>
+</div></div></section>
+
+<section class="state"><h2>2 · Downloading the mod</h2>
+<div class="win"><div class="titlebar"><img src="img/ffb-icon-256.png" alt=""><span class="t">FFB Co-op v3</span><span class="ctl">&#x2013;</span><span class="ctl dis">&#x2610;</span><span class="ctl">&#x2715;</span></div>
+<div class="client b">
+  <aside class="rail"><img src="img/ffb-icon-256.png" alt="The FFB bunny"><span class="motto">Grab a friend.</span>
+    <nav><a class="discord" href="https://discord.ffbcoop.com/?src=launcher">Discord</a><a class="patreon" href="https://patreon.ffbcoop.com/?src=launcher">Patreon</a><a class="kofi" href="https://donate.ffbcoop.com/?src=launcher">Ko-fi</a></nav></aside>
+  <div class="main">
+    <span class="kicker">Updating the co-op mod</span>
+    <h3>Mewgenics</h3>
+    <p>To version <b>77.0.2</b></p>
+    <div class="bar"><i></i></div>
+    <p><span class="pct">64%</span> · <b>mewcoop.dll</b> · 3.1 of 4.8 MB · file 2 of 3</p>
+  </div>
+</div></div></section>
+
+<section class="state"><h2>3 · Offline, nothing installed yet</h2>
+<div class="win"><div class="titlebar"><img src="img/ffb-icon-256.png" alt=""><span class="t">FFB Co-op v3</span><span class="ctl">&#x2013;</span><span class="ctl dis">&#x2610;</span><span class="ctl">&#x2715;</span></div>
+<div class="client b">
+  <aside class="rail"><img src="img/ffb-icon-256.png" alt="The FFB bunny"><span class="motto">Grab a friend.</span>
+    <nav><a class="discord" href="https://discord.ffbcoop.com/?src=launcher">Discord</a><a class="patreon" href="https://patreon.ffbcoop.com/?src=launcher">Patreon</a><a class="kofi" href="https://donate.ffbcoop.com/?src=launcher">Ko-fi</a></nav></aside>
+  <div class="main err">
+    <span class="kicker">Offline</span>
+    <h3 class="long">Could not reach ffbcoop.com</h3>
+    <p>FFB Co-op is not installed in <b>D:\Games\Mewgenics</b> yet.</p>
+    <p>Connect to the internet and start it again.</p>
+    <a class="btn" href="#">Close</a>
+  </div>
+</div></div></section>
+
+<section class="state"><h2>4 · No game here</h2>
+<div class="win"><div class="titlebar"><img src="img/ffb-icon-256.png" alt=""><span class="t">FFB Co-op v3</span><span class="ctl">&#x2013;</span><span class="ctl dis">&#x2610;</span><span class="ctl">&#x2715;</span></div>
+<div class="client b">
+  <aside class="rail"><img src="img/ffb-icon-256.png" alt="The FFB bunny"><span class="motto">Grab a friend.</span>
+    <nav><a class="discord" href="https://discord.ffbcoop.com/?src=launcher">Discord</a><a class="patreon" href="https://patreon.ffbcoop.com/?src=launcher">Patreon</a><a class="kofi" href="https://donate.ffbcoop.com/?src=launcher">Ko-fi</a></nav></aside>
+  <div class="main none">
+    <span class="kicker">No game here</span>
+    <h3 class="long">No FFB modded game in this folder</h3>
+    <p>Looked in <b>C:\Users\Player\Downloads</b> for: Mewgenics.exe</p>
+    <p>Put FFB Co-op.exe next to the game's exe and start it again.</p>
+    <a class="btn" href="#">Close</a>
+  </div>
+</div></div></section>
+
+</div>
+</body>
+</html>
