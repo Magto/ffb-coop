@@ -140,8 +140,12 @@ input; the VM reads it into `FFB_DEV_PASSWORD` for the build step only and build
 as UTF-16 and as the generated header's `\xNN` escapes) in every file written under `C:\src`, the user profile and
 `C:\Windows\Temp` since the job began, and in every file of any age in its clone `C:\src\ffb-coop` and in the
 profile's `.config`; it first proves the search finds the password in the build tree, so a clean result means
-something. Any file still holding it fails the run. The password never goes on a command line, into a file in
-the VM, or into any output or log. It ends with `build exit B · copy exit C · sweep exit S`, all 0 on success.
+something. Any file still holding it fails the run, and so does a VM clock more than 5 minutes off the mini's. The
+password never goes on a command line or into any output or log, and nothing but the build writes it in the VM: the
+build itself must put it into the generated header, the objects and the exe in the throwaway folder, which lives only
+for that job and is deleted before the search (deleted NTFS blocks are not overwritten). Files it cannot read (locked
+by Windows), folders it cannot list and files over 512 MB are named or counted, not searched. It ends with
+`build exit B · copy exit C · sweep exit S`, all 0 on success.
 Changing the password means a new hash on the server, then a new dev exe built and published with the new one. A dev
 exe already out there carries the old password, so it cannot fetch that update: it starts what is installed with a
 one-line warning, and its owner drops the new dev exe in by hand once.

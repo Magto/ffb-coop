@@ -11,7 +11,8 @@
 #      removes the worktree C:\src\ffb-coop-devbuild.
 #   3. Reads every file under C:\src, the user profile and C:\Windows\Temp written since @SINCE@, and every file of
 #      any age in the VM's clone C:\src\ffb-coop and in the profile's .config: any hit is exit 1.
-#      A file it cannot read (locked) is counted and named, not failed.
+#      A file it cannot read (locked), a folder it cannot list and a file over 512 MB are counted and the first two
+#      named, not failed. @MACNOW@ is magto-mini's clock: a VM more than 5 minutes off it is exit 8.
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'   # no CLIXML progress records on stderr ("Preparing modules for first use")
 $since = [DateTime]::Parse('@SINCE@').ToUniversalTime()
@@ -22,7 +23,14 @@ $roots = @('C:\src', $env:USERPROFILE, 'C:\Windows\Temp')
 $wholeRoots = @($clone, "$env:USERPROFILE\.config")
 $maxBytes = 512MB
 
+# The Mac's "since" means nothing if the VM's clock is far off: then files the build wrote could fall outside it.
+$drift = [Math]::Abs(([DateTime]::UtcNow - [DateTime]::Parse('@MACNOW@').ToUniversalTime()).TotalSeconds)
+Write-Output ("CLOCK the VM is {0:N0} s off magto-mini" -f $drift)
+if ($drift -gt 300) { Write-Output 'FAIL the VM clock is more than 5 minutes off magto-mini; the "since" window cannot be trusted'; exit 8 }
+
+# Trimmed as cmake/dev_password.cmake trims it (string(STRIP)) before the build writes it anywhere.
 $pw = [Console]::In.ReadLine()
+if ($null -ne $pw) { $pw = $pw.Trim() }
 if ([string]::IsNullOrEmpty($pw)) { Write-Output 'FAIL no dev password on standard input'; exit 3 }
 $latin = [Text.Encoding]::GetEncoding(28591)   # one char per byte, so a byte search is a string search
 $utf8 = [Text.Encoding]::UTF8.GetBytes($pw)
@@ -75,22 +83,28 @@ git -C $clone worktree prune 2>&1 | Write-Output
 if (Test-Path -LiteralPath $wt) { Write-Output "FAIL could not remove $wt"; exit 7 }
 Write-Output "REMOVED $wt"
 
+# A folder it cannot list (access denied) lands in $listErr and is named as UNLISTED, never dropped silently.
+$listErr = @()
 $recent = @(foreach ($r in $roots) {
-    Get-ChildItem -LiteralPath $r -Recurse -File -Force -ErrorAction SilentlyContinue |
+    Get-ChildItem -LiteralPath $r -Recurse -File -Force -ErrorAction SilentlyContinue -ErrorVariable +listErr |
         Where-Object { $_.LastWriteTimeUtc -ge $since -or $_.CreationTimeUtc -ge $since }
 })
 # Whatever their age, every file in this repo's VM clone and in the profile's .config: a copy left by an earlier
 # build, or a password file, would not be "written since" this job.
 $whole = @(foreach ($r in $wholeRoots) {
-    if (Test-Path -LiteralPath $r) { Get-ChildItem -LiteralPath $r -Recurse -File -Force -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath $r) {
+        Get-ChildItem -LiteralPath $r -Recurse -File -Force -ErrorAction SilentlyContinue -ErrorVariable +listErr
+    }
 })
+$unlisted = @($listErr | ForEach-Object { "$($_.TargetObject)" } | Sort-Object -Unique)
 $recentNames = @{}; foreach ($f in $recent) { $recentNames[$f.FullName] = 1 }
 $recent += @($whole | Where-Object { -not $recentNames.ContainsKey($_.FullName) })
 $holders = @(Find-Holders $recent)
 Write-Output ("WHOLE {0} file(s) of any age under {1} are in the search too" -f $whole.Count, ($wholeRoots -join ', '))
-Write-Output ("SWEEP {0} file(s) written since {1:yyyy-MM-ddTHH:mm:ssZ} under {2}: {3} hold the password, {4} unread, {5} over {6} MB skipped" -f
-              $recent.Count, $since, ($roots -join ', '), $holders.Count, $script:unread.Count, $script:skipped, ($maxBytes / 1MB))
+Write-Output ("SWEEP {0} file(s) written since {1:yyyy-MM-ddTHH:mm:ssZ} under {2}: {3} hold the password, {4} unread, {5} over {6} MB skipped, {7} folder(s) unlisted" -f
+              $recent.Count, $since, ($roots -join ', '), $holders.Count, $script:unread.Count, $script:skipped, ($maxBytes / 1MB), $unlisted.Count)
 foreach ($h in $holders) { Write-Output "HOLDS $h" }
 foreach ($u in $script:unread) { Write-Output "UNREAD $u" }
+foreach ($u in $unlisted) { Write-Output "UNLISTED $u" }
 if ($holders.Count -gt 0) { exit 1 }
 exit $status

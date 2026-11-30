@@ -91,9 +91,12 @@ if [ "$build_rc" = 0 ] && [ -n "$want" ]; then
     fi
 fi
 
-built=0; [ "$copy_rc" = 0 ] && built=1
-echo "vm_dev_build: sweeping the VM (the build tree goes, then every file written since $since is searched)"
-vm_ps "$(encoded "$(cat "$here/vm_dev_sweep.ps1")" SINCE "$since" BUILT "$built")" < "$pwfile"
+# BUILT follows the build, not the copy: a build that made its exe must show the password in its tree (the control
+# search), whether or not the copy back worked.
+built=0; [ "$build_rc" = 0 ] && [ -n "$want" ] && built=1
+macnow=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+echo "vm_dev_build: sweeping the VM (the build tree goes, then the files written since $since, the VM clone and the profile's .config are searched)"
+vm_ps "$(encoded "$(cat "$here/vm_dev_sweep.ps1")" SINCE "$since" BUILT "$built" MACNOW "$macnow")" < "$pwfile"
 sweep_rc=$?
 
 echo "vm_dev_build: build exit $build_rc · copy exit $copy_rc · sweep exit $sweep_rc"
