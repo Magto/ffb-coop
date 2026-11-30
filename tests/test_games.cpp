@@ -11,6 +11,8 @@
 
 #include "json.hpp"
 
+#include <fstream>
+#include <sstream>
 #include <string>
 
 using nlohmann::json;
@@ -381,6 +383,193 @@ static void test_signed_as() {
     CHECK(rejects(j, "signed_as"));
 }
 
+// --- the "logs" block (#49, docs/SPEC.md "The logs block") ---------------------
+
+// The Mewgenics block of the #80 plan, section 1, on the launcher-v1 upload.
+static json mew_logs() {
+    return json::parse(R"({
+      "kind": "launcher-v1",
+      "upload": "https://logs.ffbcoop.com/launcher/v1/upload",
+      "files": [
+        {"in": "{package}\\logs", "match": "mewcoop_trace_*.log", "what": "trace"},
+        {"in": "{package}\\logs", "match": "mewcoop_boot.log", "what": "boot", "tail_kb": 256},
+        {"in": "{appdata}\\Glaiel Games\\Mewgenics\\*\\logs", "match": "crash_*.txt", "what": "crash"},
+        {"in": "{appdata}\\Glaiel Games\\Mewgenics\\logs", "match": "crash_*.txt", "what": "crash"},
+        {"in": "{wer}", "match": "AppCrash_Mewgenics.exe_*\\Report.wer", "what": "crash"}
+      ]
+    })");
+}
+
+// The file stays valid, the game has no report, and logs_error opens with `field`.
+static bool no_report(const json& logs, const std::string& field) {
+    json j = example();
+    j["games"][0]["logs"] = logs;
+    j["games"].push_back(second_game());
+    const ffb::GamesJsonResult r = ffb::parse_games_json(j.dump());
+    const bool ok = r.ok && r.value.games.size() == 2 && !r.value.games[0].has_logs &&
+                    r.value.games[0].logs.files.empty() && starts_with(r.value.games[0].logs_error, field + ":") &&
+                    r.value.games[1].logs_error.empty();
+    if (!ok)
+        std::printf("        got ok=%d has_logs=%d logs_error=\"%s\" error=\"%s\"\n", r.ok ? 1 : 0,
+                    r.ok && !r.value.games.empty() && r.value.games[0].has_logs ? 1 : 0,
+                    r.ok && !r.value.games.empty() ? r.value.games[0].logs_error.c_str() : "", r.error.c_str());
+    return ok;
+}
+
+// The file is valid and the game has a report.
+static bool has_report(const json& logs) {
+    json j = example();
+    j["games"][0]["logs"] = logs;
+    const ffb::GamesJsonResult r = ffb::parse_games_json(j.dump());
+    const bool ok = r.ok && r.value.games.size() == 1 && r.value.games[0].has_logs &&
+                    r.value.games[0].logs_error.empty();
+    if (!ok)
+        std::printf("        got ok=%d logs_error=\"%s\" error=\"%s\"\n", r.ok ? 1 : 0,
+                    r.ok && !r.value.games.empty() ? r.value.games[0].logs_error.c_str() : "", r.error.c_str());
+    return ok;
+}
+
+// mew_logs() with files[0][key] = v.
+static json with_rule(const char* key, const json& v) {
+    json l = mew_logs();
+    l["files"][0][key] = v;
+    return l;
+}
+
+static void test_logs_block_parsed() {
+    std::printf("logs block parsed\n");
+    json j = example();
+    j["games"][0]["logs"] = mew_logs();
+    const ffb::GamesJsonResult r = ffb::parse_games_json(j.dump());
+    CHECK(r.ok && r.value.games.size() == 1);
+    if (!r.ok || r.value.games.size() != 1) return;
+    const ffb::GameEntry& g = r.value.games[0];
+    CHECK(g.has_logs && g.logs_error.empty());
+    CHECK(g.logs.kind == "launcher-v1");
+    CHECK(g.logs.upload == "https://logs.ffbcoop.com/launcher/v1/upload");
+    CHECK(g.logs.files.size() == 5);
+    if (g.logs.files.size() != 5) return;
+    CHECK(g.logs.files[0].in == "{package}\\logs" && g.logs.files[0].match == "mewcoop_trace_*.log");
+    CHECK(g.logs.files[0].what == ffb::LogWhat::Trace && g.logs.files[0].tail_kb == 0);
+    CHECK(g.logs.files[1].what == ffb::LogWhat::Boot && g.logs.files[1].tail_kb == 256);
+    CHECK(g.logs.files[2].in == "{appdata}\\Glaiel Games\\Mewgenics\\*\\logs");
+    CHECK(g.logs.files[2].what == ffb::LogWhat::Crash);
+    CHECK(g.logs.files[4].in == "{wer}" && g.logs.files[4].match == "AppCrash_Mewgenics.exe_*\\Report.wer");
+}
+
+static void test_logs_block_absent() {
+    std::printf("no logs block: no report, no error\n");
+    const ffb::GamesJsonResult r = ffb::parse_games_json(kSpecExample);
+    CHECK(r.ok && r.value.games.size() == 1 && !r.value.games[0].has_logs);
+    CHECK(r.ok && r.value.games.size() == 1 && r.value.games[0].logs_error.empty());
+}
+
+static void test_logs_roots() {
+    std::printf("logs: only the five roots, first, whole\n");
+    for (const char* root : {"{package}", "{appdata}", "{localappdata}", "{locallow}", "{wer}"}) {
+        CHECK(has_report(with_rule("in", root)));
+        CHECK(has_report(with_rule("in", std::string(root) + "\\sub\\*")));
+    }
+    CHECK(no_report(with_rule("in", "{documents}\\x"), "games[0].logs.files[0].in"));
+    CHECK(no_report(with_rule("in", "logs"), "games[0].logs.files[0].in"));
+    CHECK(no_report(with_rule("in", "{package}x\\logs"), "games[0].logs.files[0].in"));
+    CHECK(no_report(with_rule("in", "{PACKAGE}\\logs"), "games[0].logs.files[0].in"));
+    CHECK(no_report(with_rule("in", "logs\\{package}"), "games[0].logs.files[0].in"));
+    CHECK(no_report(with_rule("in", "{package}\\{appdata}"), "games[0].logs.files[0].in"));
+    CHECK(no_report(with_rule("match", "{package}"), "games[0].logs.files[0].match"));
+}
+
+static void test_logs_no_dotdot_no_absolute() {
+    std::printf("logs: no .., no absolute path\n");
+    CHECK(no_report(with_rule("in", "{package}\\..\\x"), "games[0].logs.files[0].in"));
+    CHECK(no_report(with_rule("in", "{package}\\logs\\.."), "games[0].logs.files[0].in"));
+    CHECK(no_report(with_rule("in", "{package}\\a..b"), "games[0].logs.files[0].in"));
+    CHECK(no_report(with_rule("in", "{package}\\."), "games[0].logs.files[0].in"));
+    CHECK(no_report(with_rule("match", "..\\x.log"), "games[0].logs.files[0].match"));
+    CHECK(no_report(with_rule("match", "x\\..\\y.log"), "games[0].logs.files[0].match"));
+    CHECK(no_report(with_rule("in", "C:\\Windows"), "games[0].logs.files[0].in"));
+    CHECK(no_report(with_rule("in", "{package}\\C:\\x"), "games[0].logs.files[0].in"));
+    CHECK(no_report(with_rule("in", "\\\\server\\share"), "games[0].logs.files[0].in"));
+    CHECK(no_report(with_rule("in", "\\{package}"), "games[0].logs.files[0].in"));
+    CHECK(no_report(with_rule("match", "C:\\x.log"), "games[0].logs.files[0].match"));
+    CHECK(no_report(with_rule("match", "\\x.log"), "games[0].logs.files[0].match"));
+    CHECK(no_report(with_rule("in", "{package}/logs"), "games[0].logs.files[0].in"));
+    CHECK(no_report(with_rule("match", "logs/x.log"), "games[0].logs.files[0].match"));
+    CHECK(no_report(with_rule("in", "{package}\\\\logs"), "games[0].logs.files[0].in"));
+    CHECK(no_report(with_rule("in", "{package}\\"), "games[0].logs.files[0].in"));
+    CHECK(no_report(with_rule("match", ""), "games[0].logs.files[0].match"));
+    CHECK(no_report(with_rule("match", "x?.log"), "games[0].logs.files[0].match"));
+    CHECK(no_report(with_rule("match", "nul.log"), "games[0].logs.files[0].match"));
+}
+
+static void test_logs_kind() {
+    std::printf("logs: an unknown kind means no report for that game\n");
+    json l = mew_logs();
+    l["kind"] = "mewgenics-page";
+    CHECK(no_report(l, "games[0].logs.kind"));
+    l["kind"] = "";
+    CHECK(no_report(l, "games[0].logs.kind"));
+    l["kind"] = 1;
+    CHECK(no_report(l, "games[0].logs.kind"));
+    l.erase("kind");
+    CHECK(no_report(l, "games[0].logs.kind"));
+    // The message names the kind it did not know.
+    json j = example();
+    l = mew_logs();
+    l["kind"] = "launcher-v9";
+    j["games"][0]["logs"] = l;
+    const ffb::GamesJsonResult r = ffb::parse_games_json(j.dump());
+    CHECK(r.ok && r.value.games.size() == 1 && r.value.games[0].logs_error.find("launcher-v9") != std::string::npos);
+}
+
+static void test_logs_other_fields() {
+    std::printf("logs: the block's other fields\n");
+    CHECK(no_report("logs", "games[0].logs"));
+    CHECK(no_report(json::array(), "games[0].logs"));
+    json l = mew_logs(); l.erase("upload");                  CHECK(no_report(l, "games[0].logs.upload"));
+    l = mew_logs(); l["upload"] = "http://logs.ffbcoop.com/x"; CHECK(no_report(l, "games[0].logs.upload"));
+    l = mew_logs(); l.erase("files");                         CHECK(no_report(l, "games[0].logs.files"));
+    l = mew_logs(); l["files"] = json::array();               CHECK(no_report(l, "games[0].logs.files"));
+    l = mew_logs(); l["files"] = json::object();              CHECK(no_report(l, "games[0].logs.files"));
+    l = mew_logs(); l["files"][0] = "x";                      CHECK(no_report(l, "games[0].logs.files[0]"));
+    l = mew_logs(); l["files"][4]["what"] = "dump";           CHECK(no_report(l, "games[0].logs.files[4].what"));
+    CHECK(no_report(with_rule("what", "Trace"), "games[0].logs.files[0].what"));
+    l = mew_logs(); l["files"][0].erase("what");              CHECK(no_report(l, "games[0].logs.files[0].what"));
+    l = mew_logs(); l["files"][0].erase("in");                CHECK(no_report(l, "games[0].logs.files[0].in"));
+    l = mew_logs(); l["files"][0].erase("match");             CHECK(no_report(l, "games[0].logs.files[0].match"));
+    CHECK(no_report(with_rule("tail_kb", 0), "games[0].logs.files[0].tail_kb"));
+    CHECK(no_report(with_rule("tail_kb", -1), "games[0].logs.files[0].tail_kb"));
+    CHECK(no_report(with_rule("tail_kb", 1.5), "games[0].logs.files[0].tail_kb"));
+    CHECK(no_report(with_rule("tail_kb", "256"), "games[0].logs.files[0].tail_kb"));
+    CHECK(has_report(with_rule("tail_kb", 1)));
+    l = mew_logs(); l["files"][0]["note"] = "x"; l["future"] = true;  CHECK(has_report(l));  // unknown keys
+}
+
+// The checked-in games lists (site/*.json.in), as publish.py will sign them: the
+// Mewgenics entry carries a valid logs block on both channels.
+static void test_site_games_logs() {
+    std::printf("site/games.json.in and site/dev-games.json.in: Mewgenics has a valid logs block\n");
+    for (const char* file : {"/site/games.json.in", "/site/dev-games.json.in"}) {
+        std::ifstream in(std::string(FFB_SOURCE_DIR) + file, std::ios::binary);
+        std::stringstream ss;
+        ss << in.rdbuf();
+        json site = json::parse(ss.str(), nullptr, false);
+        CHECK(!site.is_discarded());
+        if (site.is_discarded()) continue;
+        site["launcher"] = example()["launcher"];  // publish.py writes it from the exe
+        const ffb::GamesJsonResult r = ffb::parse_games_json(site.dump());
+        CHECK(r.ok);
+        bool found = false;
+        for (const ffb::GameEntry& g : r.value.games) {
+            if (g.id != "mewgenics") continue;
+            found = true;
+            CHECK(g.has_logs && g.logs_error.empty());
+            CHECK(g.logs.kind == "launcher-v1" && g.logs.files.size() == 5);
+        }
+        CHECK(found);
+    }
+}
+
 int main() {
     test_signed_as();
     test_spec_example_parses();
@@ -395,5 +584,12 @@ int main() {
     test_one_broken_rule_invalidates_all();
     test_parse_version();
     test_plain_file_name();
+    test_logs_block_parsed();
+    test_logs_block_absent();
+    test_logs_roots();
+    test_logs_no_dotdot_no_absolute();
+    test_logs_kind();
+    test_logs_other_fields();
+    test_site_games_logs();
     return ffb_test_result();
 }

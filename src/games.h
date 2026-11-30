@@ -4,6 +4,7 @@
 // validation rule is a unit test (tests/test_games.cpp). One broken rule makes
 // the whole file invalid -- the caller never gets part of a file.
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -18,6 +19,38 @@ struct LauncherInfo {
     std::uint64_t size = 0;
 };
 
+// --- a game's log rules (#49, docs/SPEC.md "The logs block") -----------------
+//
+// Where a game's mod and the game itself write the logs a bug report sends.
+// Read from the optional "logs" block of a game entry; src/log_finder.h turns
+// them into the files on this PC.
+
+// What a log file is, which decides whether it is ticked by default.
+enum class LogWhat { Trace, Boot, Crash };
+
+// One "files" entry. `in` and `match` are as validated: backslash-separated
+// segments, `in` opening with one of the roots ({package}, {appdata},
+// {localappdata}, {locallow}, {wer}), every other segment a plain name in which
+// `*` stands for any run of characters. `match`'s last segment names files, any
+// segment before it subfolders.
+struct LogFileRule {
+    std::string in;            // e.g. "{package}\\logs"
+    std::string match;         // e.g. "mewcoop_trace_*.log"
+    LogWhat what = LogWhat::Trace;
+    std::uint64_t tail_kb = 0;  // > 0: only the file's last tail_kb KiB are sent; 0: all of it
+};
+
+struct GameLogs {
+    std::string kind;    // the upload protocol: one of kLogUploadKinds
+    std::string upload;  // absolute https://
+    std::vector<LogFileRule> files;  // at least one
+};
+
+// The upload protocols this launcher speaks. A "logs" block naming any other
+// kind gives that game no report.
+extern const char* const kLogUploadKinds[];
+extern const std::size_t kLogUploadKindCount;
+
 struct GameEntry {
     std::string id;
     std::string name;
@@ -25,6 +58,13 @@ struct GameEntry {
     std::uint64_t steam_appid = 0;
     std::string manifest;  // absolute https://
     std::string launcher;  // plain file name ending in .exe
+    // The "logs" block. Optional, and never makes the file invalid: a game
+    // without one, or with one that breaks a rule, simply has no bug report.
+    bool has_logs = false;  // true: `logs` holds a valid block
+    GameLogs logs;          // when has_logs
+    // When the block is present but broken: why, naming the field, e.g.
+    // "games[0].logs.kind: \"x\" is not an upload this launcher knows". "" otherwise.
+    std::string logs_error;
 };
 
 struct GamesJson {
