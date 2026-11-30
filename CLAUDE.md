@@ -23,10 +23,13 @@ Windows only (MSVC via CMake, same toolchain as mewgenics-coop); WSL cannot buil
 - Build: `cmake --build build --config Release` → `build\Release\FFB Co-op.exe`
 - The dev exe is opt-in: configure with `cmake -B build -A x64 -DFFB_BUILD_DEV=ON` to build `FFB Co-op - dev.exe`
   too. It needs the shared dev password at build time, never committed: `FFB_DEV_PASSWORD`, or
-  `FFB_DEV_PASSWORD_FILE` naming a file, or `~/.config/coopmods/ffb-dev-password` (the lead's copy, WSL side; from
-  WSL pass it with `FFB_DEV_PASSWORD_FILE=$HOME/.config/coopmods/ffb-dev-password WSLENV=FFB_DEV_PASSWORD_FILE/p`).
-  With ON and no password the build fails. The plain build never needs it. Where the dev exe is built since the old
-  Tubal-Cain retired is open in #52; the VM gets no copy of the password.
+  `FFB_DEV_PASSWORD_FILE` naming a file, or `~/.config/coopmods/ffb-dev-password`. With ON and no password the build
+  fails. The plain build never needs it. The dev exe is built in the `win11-build` VM by `tools/vm_dev_build.sh`, run
+  on magto-mini (#52): it hands the VM the password from magto-mini's `~/.config/coopmods/ffb-dev-password` on ssh's
+  standard input for that one build, copies the exe back to `build/Release/`, then deletes the VM's build tree and
+  checks that no file in the VM holds the password. The VM keeps no copy of it.
+- The publish (`tools/publish.py`, `SHIP_CMD`) runs on magto-mini and signs with `~/.config/coopmods/signing.key`
+  there (#52); `site/README.md`, "Publishing", says how.
 - Unit tests: `ctest --test-dir build -C Release --output-on-failure`
 - List registered tests: `ctest --test-dir build -C Release -N`
 

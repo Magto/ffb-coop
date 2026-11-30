@@ -5,8 +5,9 @@
 # The password is never in the repo. It is read, in this order, from:
 #   1. the environment variable FFB_DEV_PASSWORD;
 #   2. the file named by the environment variable FFB_DEV_PASSWORD_FILE;
-#   3. ~/.config/coopmods/ffb-dev-password ($HOME, then %USERPROFILE%), where
-#      the lead keeps it on the WSL side.
+#   3. ~/.config/coopmods/ffb-dev-password ($HOME, then %USERPROFILE%).
+# magto-mini keeps it; tools/vm_dev_build.sh hands it to the win11-build VM as
+# FFB_DEV_PASSWORD for one build (#52).
 # Leading and trailing whitespace (the file's newline) is dropped. With none of
 # them, or an empty or multi-line password, the build stops here: a dev exe
 # with no credential is never built.

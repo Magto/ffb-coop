@@ -756,6 +756,28 @@ class Signing(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=True):
             self.assertTrue(signing.key_path().replace("\\", "/").endswith("/.config/coopmods/signing.key"))
 
+    def test_default_key_path_signs_and_its_absence_names_the_path(self):
+        """#52: the publish runs on magto-mini with the key at ~/.config/coopmods/signing.key and no
+        COOPMODS_SIGNING_KEY. Without the file the refusal names that path and nothing goes up; with a (test) key
+        put there, the same publish signs."""
+        home = os.path.join(self.tmp.name, "home")
+        default = os.path.join(home, ".config", "coopmods", "signing.key")
+        env = {k: v for k, v in os.environ.items() if k != signing.KEY_ENV}
+        env.update(HOME=home, USERPROFILE=home)   # expanduser reads HOME, or USERPROFILE on Windows
+        with mock.patch.dict(os.environ, env, clear=True):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(publish.main(["--exe", self.exe, "--out", self.out]), 1)
+            self.assertIn(f"no signing key at {default}", err.getvalue())
+            self.assert_nothing_uploaded()
+            self.assertFalse(os.path.exists(self.out))
+            os.makedirs(os.path.dirname(default), mode=0o700)
+            write_key(default, TEST_SEED)
+            self.assertEqual(publish.main(["--exe", self.exe, "--out", self.out, "--dry-run"]), 0)
+        with open(self.out, "rb") as f, open(self.out + ".sig", encoding="ascii") as g:
+            self.assertTrue(signing.verify_bytes(f.read(), g.read(), [TEST_PUB]))
+        self.assert_nothing_uploaded()
+
     def test_sig_not_routed_refused_before_upload(self):
         publish.fetch.side_effect = lambda url, timeout=20: (
             publish.PLACEHOLDER if url == publish.SIG_URL else self.server.fetch(url, timeout))

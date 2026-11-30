@@ -255,10 +255,11 @@ and are not checked again: they are on the player's own disk.
   launcher release, like a rotation's step 1. From that release on, that game's manifests may be signed
   with either key. A key that may sign two names has two rows.
 - **Private key:** 32 raw bytes (the ed25519 seed) in `~/.config/coopmods/signing.key` on
-  Tubal-Cain's WSL side, mode 600 in a mode-700 folder, with an offline backup in Martin's password
-  manager (Martin's decision, 2026-10-01: "yes, I like your suggestion where it should live"). It is
-  in no repo and never on the server. `COOPMODS_SIGNING_KEY` names another path (for example to run
-  the publish from Windows Python).
+  magto-mini, where the publish runs, mode 600 in a mode-700 folder, with an offline backup in Martin's password
+  manager (Martin's decision, 2026-10-01: "yes, I like your suggestion where it should live"; magto-mini since the
+  old Tubal-Cain retired, Martin 2026-11-30 21:44, #52: "a — The Mac mini for both"). Martin puts it there himself;
+  no session copies it. It is in no repo, never on the server and never in the build VM. `COOPMODS_SIGNING_KEY`
+  names another path.
 - **Signing:** `tools/signing.py` (needs Python `cryptography`). `tools/publish.py` signs games.json
   with it and refuses to publish without the key, or with a key whose public key is not in
   `src/trusted_keys.h`. `python tools/signing.py sign <file>` writes `<file>.sig` for anything else,
@@ -401,7 +402,8 @@ checked by the server for /dev/." This replaced the per-person login first propo
   (site/README.md, "The dev channel"). The dev exe never asks for anything and stores nothing.
 - **Built in at build time only.** The password is never in the repo, an issue, a PR or a log. The dev exe's build
   reads it from outside the repo (`FFB_DEV_PASSWORD`, the file named by `FFB_DEV_PASSWORD_FILE`, or
-  `~/.config/coopmods/ffb-dev-password`, where the lead keeps it) into a header in the build tree; with none, the
+  `~/.config/coopmods/ffb-dev-password`; magto-mini keeps it there and hands it to the build VM for one build at a
+  time, #52) into a header in the build tree; with none, the
   build fails rather than make a dev exe with no credential. Only a dev build (`-DFFB_BUILD_DEV=ON`) reads it; the
   plain build and the public exe have no password at all.
 - **Every fetch** of a URL that starts with `https://ffbcoop.com/dev/` or `https://coopmods.com/dev/` carries

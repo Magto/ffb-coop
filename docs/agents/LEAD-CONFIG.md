@@ -89,7 +89,7 @@ until it is turned on.
 | `METRICS_CMD` | `tools/metrics.sh` — run it as `PROJECT_OWNER=Magto PROJECT_NUMBER=10 STALE_HOURS=24 tools/metrics.sh Magto/ffb-coop 7` |
 | `LOGCHECK_TAGS_CMD` | `tools/logcheck_tags.sh` — every TAG an open issue's Log check field names exists in `SOURCE_PATHS`; `#N: TAG not found`, exit 1 on any, exit 2 without `gh`. Not a ship gate. The closed-issue `EXERCISED #N` check is rule 1 of `SCAN_RULES_CMD` |
 | `DOC_RULES_CHECK` | `doc-rules` — the one check name (`.github/workflows/doc-rules.yml`); it runs both scripts and `tools/issue_forms_check.py` |
-| `SHIP_CMD` | `tools/publish.py` (added by #7; Martin, 2026-09-25, PR #13) — it must run `DOC_RULES_CMD` and `SCAN_RULES_CMD` and refuse on a non-zero exit |
+| `SHIP_CMD` | `tools/publish.py` (added by #7; Martin, 2026-09-25, PR #13) — it must run `DOC_RULES_CMD` and `SCAN_RULES_CMD` and refuse on a non-zero exit. It runs on magto-mini with `/Volumes/dev/venvs/ffb-coop-publish/bin/python` and signs with magto-mini's `~/.config/coopmods/signing.key`, which Martin places himself (#52; Martin, Ledung question #1516 on magto-mini, 2026-11-30 21:44: "a — The Mac mini for both"; site/README.md, Publishing). The dev exe it publishes with `--dev` comes from `tools/vm_dev_build.sh` |
 | `BUILD_CMD` | `cmake --build build --config Release` (from #2's Done looks like), after `cmake -B build -A x64` in a fresh tree — run in the `win11-build` VM's clone through `vmbook` (`BUILD_HOST`), never on magto-mini; use the BuildTools copy, `C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe` (#48's run, 2026-11-30) |
 | `TEST_CMD` | `ctest --test-dir build -C Release [-R <test>]`, `ctest.exe` from the same BuildTools folder, in the same VM clone and the same `vmbook` booking as the build |
 | `TEST_LIST_CMD` | `ctest --test-dir build -C Release -N` — the "Total Tests:" count |
@@ -139,7 +139,7 @@ until it is turned on.
 | `MODULE_SYMBOL_INDEX` | **off** |
 | `MODULE_WORK_HOST` | **on** since #48 (agent-workflow's `modules/work-host`; Martin, Ledung question #1506 d4 "a" and d5 "a — Cards 0–3 in the launcher repo (Magto/ffb-coop), #80 as the umbrella here, and start now (recommended)", magto-mini, 2026-11-30 20:52, Decision on Magto/ffbcoop-server#80) |
 | `WORK_HOST` | `site` — the computer the Roles `WORK_HOST` row of `/Volumes/dev/projects/agent-workflow/site/SITE.md` names, `magto-mini` today: Ready work, builds, tests and merges run there |
-| `WORK_HOST_BOUND` | Windows builds and tests, the revert check among them → `WINDOWS_BUILD` (the `win11-build` VM on magto-mini, through `vmbook`, as `BUILD_HOST` says) · the `manual` tier's steps by hand on Windows → `PLAYS` (Martin, on tubal-cain) |
+| `WORK_HOST_BOUND` | Windows builds and tests, the revert check among them → `WINDOWS_BUILD` (the `win11-build` VM on magto-mini, through `vmbook`, as `BUILD_HOST` says) · the dev exe build → `WINDOWS_BUILD` too, only through `tools/vm_dev_build.sh` run on magto-mini, which hands the VM the dev password from magto-mini's `~/.config/coopmods/ffb-dev-password` for that one build and sweeps it out after (#52) · the signed publish (`SHIP_CMD`, public and `--dev`) → magto-mini itself, never the VM (#52; Martin, Ledung question #1516 on magto-mini, 2026-11-30 21:44: "a — The Mac mini for both") · the `manual` tier's steps by hand on Windows → `PLAYS` (Martin, on tubal-cain) |
 
 ## Humans and approvals
 
