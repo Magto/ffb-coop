@@ -179,8 +179,9 @@ static void test_older_than_7_days() {
     t.file("package\\logs\\mewcoop_boot.log", 24h * 8);
     t.file("appdata\\Glaiel Games\\Mewgenics\\logs\\crash_old.txt", 24h * 30);
     t.file("package\\logs\\mewcoop_trace_recent.log", 24h * 6);
+    t.file("package\\logs\\mewcoop_trace_7days.log", 24h * 7);  // exactly 7 days: still listed
     const auto v = ffb::find_logs(mewgenics_rules(), roots_in(t), kNow);
-    CHECK(names(v) == std::vector<std::string>{"mewcoop_trace_recent.log"});
+    CHECK(names(v) == (std::vector<std::string>{"mewcoop_trace_recent.log", "mewcoop_trace_7days.log"}));
 }
 
 static void test_ten_newest() {

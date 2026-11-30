@@ -150,7 +150,7 @@ ignore the block (unknown keys).
 | `files[].in` | string | Required. Backslash-separated parts. The first is one of the roots `{package}`, `{appdata}`, `{localappdata}`, `{locallow}`, `{wer}`, whole and in that case; every other part is a [plain file name](#network-file-name-rule) once each `*` in it counts as a letter, with no `{` or `}`. So: no `..`, no `.`, no drive, no `/`, no empty part, no absolute path. `*` in a part matches any run of characters. |
 | `files[].match` | string | Required. One or more parts by the same rule as the parts of `in` after the root; the last names files, any before it subfolders. |
 | `files[].what` | string | Required. `trace`, `boot` or `crash`. |
-| `files[].tail_kb` | integer | Optional, at least 1: only the file's last `tail_kb` KiB are sent. Absent: all of it. |
+| `files[].tail_kb` | integer | Optional, 1 to 65536 (64 MiB, the largest single file a report takes): only the file's last `tail_kb` KiB are sent. Absent: all of it. |
 
 The roots: `{package}` is the package folder of the exe that reads the block (`FFB Co-op\` for FFB Co-op.exe,
 `FFB Co-op dev\` for the dev exe, never the other's); `{appdata}`, `{localappdata}` and `{locallow}` are the user's
@@ -159,10 +159,11 @@ Roaming, Local and LocalLow AppData folders; `{wer}` is each of `ReportArchive` 
 without regard to ASCII case.
 
 **What a report offers** (the #80 plan, section 2). Only the folders the rules name are read, and no file is opened
-to decide. Listed: every file a rule matches (a folder of that name is not a file), each once, last written no more than
+to decide. Listed: every file a rule matches (a folder of that name is not a file, and a symbolic link or junction is followed
+neither as a file nor as a folder, so the walk stays under its root), each once, last written no more than
 7 days ago, newest first, at most 10. Ticked by default: the newest trace listed; every crash listed whose last write is
 no earlier than one minute before that trace was created (none when no trace is listed); every boot log listed, its
-last `tail_kb` KiB. A folder that is missing or cannot be read lists nothing and is no error.
+last `tail_kb` KiB. Only what is listed is ticked: the limit of 10 comes first. A folder that is missing or cannot be read lists nothing and is no error.
 
 ### The game manifest
 

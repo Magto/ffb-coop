@@ -542,6 +542,9 @@ static void test_logs_other_fields() {
     CHECK(no_report(with_rule("tail_kb", 1.5), "games[0].logs.files[0].tail_kb"));
     CHECK(no_report(with_rule("tail_kb", "256"), "games[0].logs.files[0].tail_kb"));
     CHECK(has_report(with_rule("tail_kb", 1)));
+    CHECK(has_report(with_rule("tail_kb", 65536)));
+    CHECK(no_report(with_rule("tail_kb", 65537), "games[0].logs.files[0].tail_kb"));
+    CHECK(no_report(with_rule("tail_kb", 18014398509481984ULL), "games[0].logs.files[0].tail_kb"));  // 2^54 KiB
     l = mew_logs(); l["files"][0]["note"] = "x"; l["future"] = true;  CHECK(has_report(l));  // unknown keys
 }
 

@@ -153,7 +153,11 @@ LogFileRule read_log_rule(const json& f, const std::string& at) {
     else if (what == "boot") out.what = LogWhat::Boot;
     else if (what == "crash") out.what = LogWhat::Crash;
     else invalid(at + ".what", "\"" + what + "\" is not trace, boot or crash");
-    if (f.contains("tail_kb")) out.tail_kb = require_uint(f, "tail_kb", at + ".tail_kb", 1);
+    if (f.contains("tail_kb")) {
+        out.tail_kb = require_uint(f, "tail_kb", at + ".tail_kb", 1);
+        // 64 MiB, the largest single file a report takes (the #80 plan, section 2).
+        if (out.tail_kb > 65536) invalid(at + ".tail_kb", "must be at most 65536");
+    }
     return out;
 }
 

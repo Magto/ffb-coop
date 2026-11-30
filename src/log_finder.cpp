@@ -61,11 +61,15 @@ void walk(const fs::path& dir, const std::vector<std::string>& segs, std::size_t
         if (ec) return;
         const std::string name = it->path().filename().u8string();
         if (!log_name_matches(segs[i], name)) continue;
+        // The entry itself, links not followed: a symlink or junction is
+        // neither a file nor a folder here, so a walk never leaves its root.
         std::error_code tec;
+        const fs::file_type type = it->symlink_status(tec).type();
+        if (tec) continue;
         const std::string next = i < from_match ? shown : shown.empty() ? name : shown + "\\" + name;
         if (last) {
-            if (it->is_regular_file(tec) && !tec) out.push_back({it->path(), next});
-        } else if (it->is_directory(tec) && !tec) {
+            if (type == fs::file_type::regular) out.push_back({it->path(), next});
+        } else if (type == fs::file_type::directory) {
             walk(it->path(), segs, i + 1, from_match, next, out);
         }
     }
