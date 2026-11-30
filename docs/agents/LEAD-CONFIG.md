@@ -16,7 +16,7 @@ Adopted 2026-09-25 (#1), modelled on `Magto/mewgenics-coop`'s config.
 |---|---|
 | `REPO` | `Magto/ffb-coop` |
 | `DEFAULT_BRANCH` | `main` |
-| `MAC_CLONE` | `magto-mini: /Volumes/dev/projects/ffb-coop` — the folder Ledung starts this project's sessions in on the work host; worktrees under its `.claude/worktrees/` (#48; Martin, Ledung question #1506 d4 "a" on magto-mini, 2026-11-30 20:52). Was `none` (Martin, 2026-09-25, PR #13) |
+| `MAC_CLONE` | `magto-mini: /Volumes/dev/projects/ffb-coop` — the folder Ledung starts this project's sessions in on the work host (`WORK_HOST`), in the site file's `PROJECTS_DIR` there; worktrees under its `.claude/worktrees/` (#48). Was `none` (Martin, 2026-09-25, PR #13) |
 | `WIN_CLONE` | `none` — only the windows-runner reads it, and `MODULE_WINDOWS_RUNNER` is off (#48). Builds use the VM's own clone, named in `BUILD_HOST`. Was `C:\Users\marti\claude-project\ffb-coop` on the old Tubal-Cain, retired 2026-11-17 |
 | `SESSION_GROUP` | `ffb-coop` — no agent-manager group of that name yet: ffb-coop's sessions run in the `mewgenics-coop` group under the same lead, which runs both projects (Martin 2026-10-07 11:19: "You are the lead for ffb-coop as well, all things conserning the mod will you be the one handeling I belive.") |
 
@@ -90,7 +90,7 @@ until it is turned on.
 | `LOGCHECK_TAGS_CMD` | `tools/logcheck_tags.sh` — every TAG an open issue's Log check field names exists in `SOURCE_PATHS`; `#N: TAG not found`, exit 1 on any, exit 2 without `gh`. Not a ship gate. The closed-issue `EXERCISED #N` check is rule 1 of `SCAN_RULES_CMD` |
 | `DOC_RULES_CHECK` | `doc-rules` — the one check name (`.github/workflows/doc-rules.yml`); it runs both scripts and `tools/issue_forms_check.py` |
 | `SHIP_CMD` | `tools/publish.py` (added by #7; Martin, 2026-09-25, PR #13) — it must run `DOC_RULES_CMD` and `SCAN_RULES_CMD` and refuse on a non-zero exit |
-| `BUILD_CMD` | `cmake --build build --config Release` (from #2's Done looks like), after `cmake -B build -A x64` in a fresh tree — run in the `win11-build` VM's clone through `vmbook` (`BUILD_HOST`), never on magto-mini; `cmake` is not on the VM's PATH: use the BuildTools copy, `C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe` (#48's run, 2026-11-30) |
+| `BUILD_CMD` | `cmake --build build --config Release` (from #2's Done looks like), after `cmake -B build -A x64` in a fresh tree — run in the `win11-build` VM's clone through `vmbook` (`BUILD_HOST`), never on magto-mini; use the BuildTools copy, `C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe` (#48's run, 2026-11-30) |
 | `TEST_CMD` | `ctest --test-dir build -C Release [-R <test>]`, `ctest.exe` from the same BuildTools folder, in the same VM clone and the same `vmbook` booking as the build |
 | `TEST_LIST_CMD` | `ctest --test-dir build -C Release -N` — the "Total Tests:" count |
 | `LOOPBACK_CMD` | `none` — FFB Co-op.exe has no two-peer behaviour; the spec's tests are unit and by hand (`docs/SPEC.md`, Testing) |
