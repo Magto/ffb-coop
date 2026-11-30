@@ -100,7 +100,9 @@ bytes it uploads.
 
 games.json is valid only when every rule below holds. One broken rule makes the whole file
 invalid — the launcher never acts on part of a file. An invalid file is handled like an unreachable
-server, with its own message ([Offline](#offline)) **(spec default)**.
+server, with its own message ([Offline](#offline)) **(spec default)**. The one exception is a game's optional
+`logs` block ([The logs block](#the-logs-block), #49): a block that breaks one of its own rules costs that game its
+bug report, and the rest of the file stands.
 
 | Field | Type | Rule |
 |---|---|---|
@@ -119,6 +121,51 @@ server, with its own message ([Offline](#offline)) **(spec default)**.
 | `games[].steam_appid` | integer | Required. At least 0; `0` means not known yet. Above 0, the package launcher is started with `SteamAppId` and `SteamGameId` set to it ([The flow](#the-flow), step 5); `0` leaves its environment as it is. |
 | `games[].manifest` | string | Required. An absolute `https://` URL. |
 | `games[].launcher` | string | Required. A [plain file name](#network-file-name-rule) ending in `.exe`. Must also be the `name` of one of that manifest's files, marked required — checked once the manifest is fetched. |
+| `games[].logs` | object | Optional. Where that game's logs are, for a bug report ([The logs block](#the-logs-block), #49). Its own rules never make the file invalid: a block that breaks one gives that game no report, and the rest of the file stands. |
+
+### The logs block
+
+Added by #49, on Martin's pick (2026-11-30 20:52, Ledung question #1506, d2: "a — In games.json (recommended)";
+Decision on Magto/ffbcoop-server#80): a game's log locations live in games.json, so a new game's logs need no launcher
+release, and they are as trusted as the manifest URL beside them because the file is signed. Launchers before it
+ignore the block (unknown keys).
+
+```json
+"logs": {
+  "kind": "launcher-v1",
+  "upload": "https://logs.ffbcoop.com/launcher/v1/upload",
+  "files": [
+    {"in": "{package}\\logs", "match": "mewcoop_trace_*.log", "what": "trace"},
+    {"in": "{package}\\logs", "match": "mewcoop_boot.log", "what": "boot", "tail_kb": 256},
+    {"in": "{appdata}\\Glaiel Games\\Mewgenics\\*\\logs", "match": "crash_*.txt", "what": "crash"},
+    {"in": "{appdata}\\Glaiel Games\\Mewgenics\\logs", "match": "crash_*.txt", "what": "crash"},
+    {"in": "{wer}", "match": "AppCrash_Mewgenics.exe_*\\Report.wer", "what": "crash"}
+  ]
+}
+```
+
+| Field | Type | Rule |
+|---|---|---|
+| `kind` | string | Required. The upload protocol. This launcher knows `launcher-v1` (the shared launcher route of Magto/ffbcoop-server#80, Martin's d3 b); any other kind means no report for that game. |
+| `upload` | string | Required. An absolute `https://` URL. |
+| `files` | array | Required. At least one entry. |
+| `files[].in` | string | Required. Backslash-separated parts. The first is one of the roots `{package}`, `{appdata}`, `{localappdata}`, `{locallow}`, `{wer}`, whole and in that case; every other part is a [plain file name](#network-file-name-rule) once each `*` in it counts as a letter, with no `{` or `}`. So: no `..`, no `.`, no drive, no `/`, no empty part, no absolute path. `*` in a part matches any run of characters. |
+| `files[].match` | string | Required. One or more parts by the same rule as the parts of `in` after the root; the last names files, any before it subfolders. |
+| `files[].what` | string | Required. `trace`, `boot` or `crash`. |
+| `files[].tail_kb` | integer | Optional, 1 to 65536 (64 MiB, the largest single file a report takes): only the file's last `tail_kb` KiB are sent. Absent: all of it. |
+
+The roots: `{package}` is the package folder of the exe that reads the block (`FFB Co-op\` for FFB Co-op.exe,
+`FFB Co-op dev\` for the dev exe, never the other's); `{appdata}`, `{localappdata}` and `{locallow}` are the user's
+Roaming, Local and LocalLow AppData folders; `{wer}` is each of `ReportArchive` and `ReportQueue` under
+`%ProgramData%\Microsoft\Windows\WER\` and under `%LOCALAPPDATA%\Microsoft\Windows\WER\`. Names are compared
+without regard to ASCII case.
+
+**What a report offers** (the #80 plan, section 2). Only the folders the rules name are read, and no file is opened
+to decide. Listed: every file a rule matches (a folder of that name is not a file, and a symbolic link or junction is followed
+neither as a file nor as a folder, so the walk stays under its root), each once, last written no more than
+7 days ago, newest first, at most 10. Ticked by default: the newest trace listed; every crash listed whose last write is
+no earlier than one minute before that trace was created (none when no trace is listed); every boot log listed, its
+last `tail_kb` KiB. Only what is listed is ticked: the limit of 10 comes first. A folder that is missing or cannot be read lists nothing and is no error.
 
 ### The game manifest
 
@@ -560,7 +607,8 @@ The console window's title is `FFB Co-op vN`; the first printed line stays `FFB 
 
 **Unit** (tier `code`): the folder finder and the update code as plain functions — an empty folder,
 one match, two matches, a malformed games.json, a package file with a bad sha256, a network file
-name with a path in it. Every validation rule above is a case. The signature check: valid, missing,
+name with a path in it. Every validation rule above is a case, the logs block's among them, and what a report
+offers is tested in temporary folders (#49). The signature check: valid, missing,
 wrong key and a tampered byte, on games.json and on a manifest (#21).
 
 **By hand** (tier `manual`, Windows): in the Mewgenics folder it downloads the package and the game

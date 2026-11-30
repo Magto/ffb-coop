@@ -104,6 +104,79 @@ LauncherInfo read_launcher(const json& root) {
     return out;
 }
 
+// --- the "logs" block (#49) --------------------------------------------------
+
+const char* const kLogRoots[] = {"{package}", "{appdata}", "{localappdata}", "{locallow}", "{wer}"};
+
+// One segment of `in` or `match` after the root: a plain file name once each
+// `*` stands for a letter, and no brace, so a root can only open `in`.
+void check_log_segment(const std::string& seg, const std::string& field) {
+    if (seg.find_first_of("{}") != std::string::npos)
+        invalid(field, "\"" + seg + "\": a root may only open \"in\"");
+    std::string plain = seg;
+    for (char& c : plain)
+        if (c == '*') c = 'x';
+    std::string why;
+    if (!is_plain_file_name(plain, &why)) invalid(field, "\"" + seg + "\" is not a plain name (" + why + ")");
+}
+
+// Splits on backslashes; an empty segment (a leading, doubled or trailing
+// backslash) is refused, which also refuses \\server paths.
+std::vector<std::string> log_segments(const std::string& s, const std::string& field) {
+    std::vector<std::string> out;
+    std::size_t start = 0;
+    for (;;) {
+        const std::size_t end = s.find('\\', start);
+        const std::string seg = s.substr(start, end == std::string::npos ? std::string::npos : end - start);
+        if (seg.empty()) invalid(field, "\"" + s + "\" has an empty part");
+        out.push_back(seg);
+        if (end == std::string::npos) return out;
+        start = end + 1;
+    }
+}
+
+LogFileRule read_log_rule(const json& f, const std::string& at) {
+    if (!f.is_object()) invalid(at, "must be an object");
+    LogFileRule out;
+    out.in = require_string(f, "in", at + ".in");
+    const std::vector<std::string> in = log_segments(out.in, at + ".in");
+    bool root = false;
+    for (const char* r : kLogRoots) root = root || in[0] == r;
+    if (!root)
+        invalid(at + ".in", "\"" + out.in + "\" must start with {package}, {appdata}, {localappdata}, "
+                            "{locallow} or {wer}");
+    for (std::size_t i = 1; i < in.size(); ++i) check_log_segment(in[i], at + ".in");
+    out.match = require_string(f, "match", at + ".match");
+    for (const std::string& seg : log_segments(out.match, at + ".match")) check_log_segment(seg, at + ".match");
+    const std::string what = require_string(f, "what", at + ".what");
+    if (what == "trace") out.what = LogWhat::Trace;
+    else if (what == "boot") out.what = LogWhat::Boot;
+    else if (what == "crash") out.what = LogWhat::Crash;
+    else invalid(at + ".what", "\"" + what + "\" is not trace, boot or crash");
+    if (f.contains("tail_kb")) {
+        out.tail_kb = require_uint(f, "tail_kb", at + ".tail_kb", 1);
+        // 64 MiB, the largest single file a report takes (the #80 plan, section 2).
+        if (out.tail_kb > 65536) invalid(at + ".tail_kb", "must be at most 65536");
+    }
+    return out;
+}
+
+GameLogs read_logs(const json& l, const std::string& at) {
+    if (!l.is_object()) invalid(at, "must be an object");
+    GameLogs out;
+    out.kind = require_string(l, "kind", at + ".kind");
+    bool known = false;
+    for (std::size_t i = 0; i < kLogUploadKindCount; ++i) known = known || out.kind == kLogUploadKinds[i];
+    if (!known) invalid(at + ".kind", "\"" + out.kind + "\" is not an upload this launcher knows");
+    out.upload = require_https_url(l, "upload", at + ".upload");
+    const json& files = *require(l, "files", at + ".files");
+    if (!files.is_array()) invalid(at + ".files", "must be an array");
+    if (files.empty()) invalid(at + ".files", "has no entries");
+    for (std::size_t i = 0; i < files.size(); ++i)
+        out.files.push_back(read_log_rule(files[i], at + ".files[" + std::to_string(i) + "]"));
+    return out;
+}
+
 GameEntry read_game(const json& g, const std::string& at) {
     if (!g.is_object()) invalid(at, "must be an object");
     GameEntry out;
@@ -116,10 +189,25 @@ GameEntry read_game(const json& g, const std::string& at) {
     out.steam_appid = require_uint(g, "steam_appid", at + ".steam_appid", 0);
     out.manifest = require_https_url(g, "manifest", at + ".manifest");
     out.launcher = require_exe_name(g, "launcher", at + ".launcher");
+    // Optional, and on its own: a broken block costs this game its bug report,
+    // never the file (docs/SPEC.md "The logs block").
+    const auto logs = g.find("logs");
+    if (logs != g.end()) {
+        try {
+            out.logs = read_logs(*logs, at + ".logs");
+            out.has_logs = true;
+        } catch (const Invalid& e) {
+            out.logs = GameLogs{};
+            out.logs_error = e.what;
+        }
+    }
     return out;
 }
 
 }  // namespace
+
+const char* const kLogUploadKinds[] = {"launcher-v1"};
+const std::size_t kLogUploadKindCount = sizeof(kLogUploadKinds) / sizeof(kLogUploadKinds[0]);
 
 bool parse_version(const std::string& s, std::uint64_t out[3]) {
     std::size_t i = 0;

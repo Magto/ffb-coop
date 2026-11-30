@@ -44,8 +44,17 @@ set_tests_properties(ffb_coop_exits_0 ffb_coop_version_line ffb_coop_offline_not
 # nlohmann/json 3.12.0, the copy mewgenics-coop's loader uses.
 add_executable(test_games test_games.cpp ${CMAKE_SOURCE_DIR}/src/games.cpp ${CMAKE_SOURCE_DIR}/src/plain_name.cpp)
 target_include_directories(test_games PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/third_party)
+# The checked-in site/games.json.in and site/dev-games.json.in are read too (#49's logs blocks).
+target_compile_definitions(test_games PRIVATE FFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(test_games PRIVATE /W3)
 add_test(NAME test_games COMMAND test_games)
+
+# #49: which logs a bug report offers and ticks, in real temporary folders.
+add_executable(test_log_finder test_log_finder.cpp ${CMAKE_SOURCE_DIR}/src/log_finder.cpp ${CMAKE_SOURCE_DIR}/src/channel.cpp)
+target_include_directories(test_log_finder PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_definitions(test_log_finder PRIVATE NOMINMAX)
+target_compile_options(test_log_finder PRIVATE /W3)
+add_test(NAME test_log_finder COMMAND test_log_finder)
 
 # Game-folder finder (#3).
 add_executable(test_finder test_finder.cpp ${CMAKE_SOURCE_DIR}/src/finder.cpp ${CMAKE_SOURCE_DIR}/src/games.cpp ${CMAKE_SOURCE_DIR}/src/plain_name.cpp)
