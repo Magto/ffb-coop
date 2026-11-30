@@ -122,9 +122,11 @@ name to type. What the dev exe does with it is `docs/SPEC.md`, "Dev channel".
 `FFB_DEV_PASSWORD_FILE`, then `~/.config/coopmods/ffb-dev-password` under `HOME` or `%USERPROFILE%`. The dev exe is
 opt-in (Martin, 2026-10-02 21:51): only a build configured with `-DFFB_BUILD_DEV=ON` makes it and reads the password,
 and with none of them that build fails ("FFB Co-op - dev.exe needs the dev channel's shared password"). The plain
-build, and the release exe, never touch it. From WSL on Tubal-Cain the Windows build gets the file with
+build, and the release exe, never touch it. On the old Tubal-Cain (retired 2026-11-17) the Windows build got the file from WSL with
 `cmake.exe -B build -A x64 -DFFB_BUILD_DEV=ON`, then
 `FFB_DEV_PASSWORD_FILE=$HOME/.config/coopmods/ffb-dev-password WSLENV=FFB_DEV_PASSWORD_FILE/p cmake.exe --build …`.
+Plain builds now run in the `win11-build` VM on magto-mini (#48), which gets no copy of the password; where the dev exe
+is built now is open in #52.
 Changing the password means a new hash on the server, then a new dev exe built and published with the new one. A dev
 exe already out there carries the old password, so it cannot fetch that update: it starts what is installed with a
 one-line warning, and its owner drops the new dev exe in by hand once.

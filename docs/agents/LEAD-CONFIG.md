@@ -16,8 +16,8 @@ Adopted 2026-09-25 (#1), modelled on `Magto/mewgenics-coop`'s config.
 |---|---|
 | `REPO` | `Magto/ffb-coop` |
 | `DEFAULT_BRANCH` | `main` |
-| `MAC_CLONE` | `none` — no Mac clone (Martin, 2026-09-25, PR #13) |
-| `WIN_CLONE` | `C:\Users\marti\claude-project\ffb-coop` |
+| `MAC_CLONE` | `magto-mini: /Volumes/dev/projects/ffb-coop` — the folder Ledung starts this project's sessions in on the work host (`WORK_HOST`), in the site file's `PROJECTS_DIR` there; worktrees under its `.claude/worktrees/` (#48). Was `none` (Martin, 2026-09-25, PR #13) |
+| `WIN_CLONE` | `none` — only the windows-runner reads it, and `MODULE_WINDOWS_RUNNER` is off (#48). Builds use the VM's own clone, named in `BUILD_HOST`. Was `C:\Users\marti\claude-project\ffb-coop` on the old Tubal-Cain, retired 2026-11-17 |
 | `SESSION_GROUP` | `ffb-coop` — no agent-manager group of that name yet: ffb-coop's sessions run in the `mewgenics-coop` group under the same lead, which runs both projects (Martin 2026-10-07 11:19: "You are the lead for ffb-coop as well, all things conserning the mod will you be the one handeling I belive.") |
 
 ## Board
@@ -90,8 +90,8 @@ until it is turned on.
 | `LOGCHECK_TAGS_CMD` | `tools/logcheck_tags.sh` — every TAG an open issue's Log check field names exists in `SOURCE_PATHS`; `#N: TAG not found`, exit 1 on any, exit 2 without `gh`. Not a ship gate. The closed-issue `EXERCISED #N` check is rule 1 of `SCAN_RULES_CMD` |
 | `DOC_RULES_CHECK` | `doc-rules` — the one check name (`.github/workflows/doc-rules.yml`); it runs both scripts and `tools/issue_forms_check.py` |
 | `SHIP_CMD` | `tools/publish.py` (added by #7; Martin, 2026-09-25, PR #13) — it must run `DOC_RULES_CMD` and `SCAN_RULES_CMD` and refuse on a non-zero exit |
-| `BUILD_CMD` | `cmake --build build --config Release` (from #2's Done looks like) — `cmake` is not on the Git Bash PATH on the build machine; use the BuildTools copy under `Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/` |
-| `TEST_CMD` | `ctest --test-dir build -C Release [-R <test>]`, same BuildTools directory |
+| `BUILD_CMD` | `cmake --build build --config Release` (from #2's Done looks like), after `cmake -B build -A x64` in a fresh tree — run in the `win11-build` VM's clone through `vmbook` (`BUILD_HOST`), never on magto-mini; use the BuildTools copy, `C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe` (#48's run, 2026-11-30) |
+| `TEST_CMD` | `ctest --test-dir build -C Release [-R <test>]`, `ctest.exe` from the same BuildTools folder, in the same VM clone and the same `vmbook` booking as the build |
 | `TEST_LIST_CMD` | `ctest --test-dir build -C Release -N` — the "Total Tests:" count |
 | `LOOPBACK_CMD` | `none` — FFB Co-op.exe has no two-peer behaviour; the spec's tests are unit and by hand (`docs/SPEC.md`, Testing) |
 | `LOOPBACK_MANUAL_STEPS` | n/a |
@@ -124,19 +124,22 @@ until it is turned on.
 
 | Key | Value |
 |---|---|
-| `MODULE_WINDOWS_RUNNER` | **on** |
-| `BUILD_HOST` | Tubal-Cain (the Windows box) |
-| `RUNNER_MODE` | per lead machine: **Mac** `bridge` · **WSL on Tubal-Cain** `local` |
-| `WIN_CLONE_WSL` | local mode: `/mnt/c/Users/marti/claude-project/ffb-coop` — never run WSL `git` in it |
-| `RUNNER_LOCAL_TOOLS` | local mode: `/mnt/c/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin` |
-| `RUNNER_SESSION` | bridge mode: `windows-runner` — the same session mewgenics-coop uses; the runner prompt `cd`s into `WIN_CLONE` first |
-| `RUNNER_START_CMD` | bridge mode: `cd C:\Users\marti\claude-project\mewgenics-coop` then `claude --remote-control "windows-runner" --bg --strict-mcp-config` (the shared session, started as mewgenics-coop starts it) |
-| `RUNNER_BRIDGE_CMD` | **Mac** `cd ~/claude-project/ccbridge && venv/bin/python -m ccbridge` · **WSL on Tubal-Cain** `cd /mnt/c/Users/marti/claude-project/ccbridge && venv/Scripts/python.exe -m ccbridge` — a Windows Python: a `--prompt-file` must be a Windows path under `C:\Users\marti\AppData\Local\Temp\` |
-| `RUNNER_LOCK` | `C:\Users\marti\claude-project\ffb-coop\.runner.lock` (`win-run-local` takes `<clone>/.runner.lock`) |
-| `RUNNER_STALE_MIN` | `45` |
-| `RUNNER_MODEL` | Sonnet |
+| `MODULE_WINDOWS_RUNNER` | **off** since #48 (Martin, Ledung question #1506 d4 "a — The win11-build VM on the Mac mini (recommended)", magto-mini, 2026-11-30 20:52, Decision on Magto/ffbcoop-server#80). Builds and tests run in the `win11-build` VM through `vmbook` (`BUILD_HOST`), and nothing here needs a runner session: `LOOPBACK_CMD` is `none`, and a `manual` step is Martin's by hand (`WORK_HOST_BOUND`). Was on, with the windows-runner on the old Tubal-Cain, retired 2026-11-17 |
+| `BUILD_HOST` | `win11-build` — the site file's `WINDOWS_BUILD` role, a Windows 11 VM on magto-mini (`/Volumes/dev/projects/agent-workflow/site/SITE.md`, Resource: win11-build), reached only through its `USE`: `/Volumes/dev/projects/mini-vms/tools/vmbook run --who "FFB Co-op/<session>" --what "<job>" --est <min> -- /Volumes/dev/projects/mini-vms/tools/win11-ssh '<cmd>'`, from magto-mini, one heavy job at a time (the rules: the booking contract in the mini-vms project, which SITE.md's `CONTRACT` row names). The VM's clone is `C:\src\ffb-coop` (a clone of this repo; the VM's shell over `win11-ssh` is PowerShell); a job fetches and checks out the commit it builds there first. Never copy a secret into or out of the VM (#48) |
+| `RUNNER_MODE` | n/a — `MODULE_WINDOWS_RUNNER` is off |
+| `WIN_CLONE_WSL` | n/a — `MODULE_WINDOWS_RUNNER` is off |
+| `RUNNER_LOCAL_TOOLS` | n/a — `MODULE_WINDOWS_RUNNER` is off |
+| `RUNNER_SESSION` | n/a — `MODULE_WINDOWS_RUNNER` is off |
+| `RUNNER_START_CMD` | n/a — `MODULE_WINDOWS_RUNNER` is off |
+| `RUNNER_BRIDGE_CMD` | n/a — `MODULE_WINDOWS_RUNNER` is off |
+| `RUNNER_LOCK` | n/a — `MODULE_WINDOWS_RUNNER` is off; `vmbook`'s queue keeps one heavy job at a time in the VM |
+| `RUNNER_STALE_MIN` | n/a — `MODULE_WINDOWS_RUNNER` is off |
+| `RUNNER_MODEL` | n/a — `MODULE_WINDOWS_RUNNER` is off |
 | `MODULE_LOG_TRIAGE` | **off** |
 | `MODULE_SYMBOL_INDEX` | **off** |
+| `MODULE_WORK_HOST` | **on** since #48 (agent-workflow's `modules/work-host`; Martin, Ledung question #1506 d4 "a" and d5 "a — Cards 0–3 in the launcher repo (Magto/ffb-coop), #80 as the umbrella here, and start now (recommended)", magto-mini, 2026-11-30 20:52, Decision on Magto/ffbcoop-server#80) |
+| `WORK_HOST` | `site` — the computer the Roles `WORK_HOST` row of `/Volumes/dev/projects/agent-workflow/site/SITE.md` names, `magto-mini` today: Ready work, builds, tests and merges run there |
+| `WORK_HOST_BOUND` | Windows builds and tests, the revert check among them → `WINDOWS_BUILD` (the `win11-build` VM on magto-mini, through `vmbook`, as `BUILD_HOST` says) · the `manual` tier's steps by hand on Windows → `PLAYS` (Martin, on tubal-cain) |
 
 ## Humans and approvals
 
