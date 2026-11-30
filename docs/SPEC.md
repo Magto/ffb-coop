@@ -100,7 +100,9 @@ bytes it uploads.
 
 games.json is valid only when every rule below holds. One broken rule makes the whole file
 invalid — the launcher never acts on part of a file. An invalid file is handled like an unreachable
-server, with its own message ([Offline](#offline)) **(spec default)**.
+server, with its own message ([Offline](#offline)) **(spec default)**. The one exception is a game's optional
+`logs` block ([The logs block](#the-logs-block), #49): a block that breaks one of its own rules costs that game its
+bug report, and the rest of the file stands.
 
 | Field | Type | Rule |
 |---|---|---|

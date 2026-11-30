@@ -2,7 +2,9 @@
 //
 // A plain function over the file's text: no network, no disk, so every
 // validation rule is a unit test (tests/test_games.cpp). One broken rule makes
-// the whole file invalid -- the caller never gets part of a file.
+// the whole file invalid -- the caller never gets part of a file. The one
+// exception is a game's optional "logs" block (#49): a broken one costs that
+// game its bug report and nothing else (GameEntry::logs_error).
 #pragma once
 #include <cstddef>
 #include <cstdint>
