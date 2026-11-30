@@ -1,6 +1,6 @@
 /* Shared by the three launcher mockups (Magto/ffbcoop-server #57, R1): the page that lays the four
    states out side by side, and a plain Windows 11 title bar around each one. The window itself is
-   560 x 360 CSS pixels under the title bar, fixed size, at 100% display scaling. Nothing here is
+   640 x 440 CSS pixels under the title bar, fixed size, at 100% display scaling. Nothing here is
    the launcher's design; each mockup's own <style> is. */
 :root{
   --sky:#5db6e4; --ink:#051341; --paper:#fbfdff;
@@ -8,7 +8,7 @@
   --bg:#130b24; --card:#1d1336; --text:#f1ebff; --dim:#b9addb;
   --round:ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold","Nunito","Segoe UI",system-ui,sans-serif;
   --body:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;
-  --win-w:560px; --win-h:360px;
+  --win-w:640px; --win-h:440px;
 }
 *{box-sizing:border-box}
 html,body{margin:0}
