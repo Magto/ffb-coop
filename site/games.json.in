@@ -7,7 +7,18 @@
       "exe": "Mewgenics.exe",
       "steam_appid": 686060,
       "manifest": "https://mewgenics.ffbcoop.com/update/manifest.json",
-      "launcher": "mewcoop_loader.exe"
+      "launcher": "mewcoop_loader.exe",
+      "logs": {
+        "kind": "launcher-v1",
+        "upload": "https://logs.ffbcoop.com/launcher/v1/upload",
+        "files": [
+          {"in": "{package}\\logs", "match": "mewcoop_trace_*.log", "what": "trace"},
+          {"in": "{package}\\logs", "match": "mewcoop_boot.log", "what": "boot", "tail_kb": 256},
+          {"in": "{appdata}\\Glaiel Games\\Mewgenics\\*\\logs", "match": "crash_*.txt", "what": "crash"},
+          {"in": "{appdata}\\Glaiel Games\\Mewgenics\\logs", "match": "crash_*.txt", "what": "crash"},
+          {"in": "{wer}", "match": "AppCrash_Mewgenics.exe_*\\Report.wer", "what": "crash"}
+        ]
+      }
     }
   ]
 }
