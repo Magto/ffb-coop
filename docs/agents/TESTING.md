@@ -6,9 +6,10 @@ no `loopback` tier: FFB Co-op.exe runs alone, with no second peer to agree with.
 ## `code` — unit tests
 
 The build and test commands are in `CLAUDE.md` under `## Build and test` and in `LEAD-CONFIG.md`
-(`BUILD_CMD`, `TEST_CMD`, `TEST_LIST_CMD`). The project builds on Windows only (MSVC via CMake);
-WSL cannot build it, so a worker in WSL writes `revert check pending` and `CODE-ONLY` and the
-Windows runner (`MODULE_WINDOWS_RUNNER`, build host Tubal-Cain) proves it.
+(`BUILD_CMD`, `TEST_CMD`, `TEST_LIST_CMD`). The project builds on Windows only (MSVC via CMake),
+so a worker on magto-mini, the work host, builds and tests in the `win11-build` VM through `vmbook`
+(`BUILD_HOST`, #48). A worker who cannot get a booking writes `revert check pending` and
+`CODE-ONLY`, and the change is proven there later.
 
 What `docs/SPEC.md` asks to be unit-tested, as plain functions with no network and no real game
 folder: the folder finder (empty folder, one match, two matches), the games.json parser (every
