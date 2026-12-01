@@ -317,12 +317,13 @@ int run_app(const AppInput& in, AppIo& io) {
 std::string report_cmd_text(const std::string& exe_file) {
     // In a .cmd a % is expanded even inside quotes; %% is a plain one. A file
     // name cannot hold a quote, so the quotes around it always pair up. The
-    // UTF-8 code page first, so cmd reads a name like "Spel å.exe" as written.
+    // UTF-8 code page first, so cmd reads a name like "Spel å.exe" as written;
+    // chcp gets nul as its input, or it eats what is piped in for the screen.
     std::string name;
     for (char c : exe_file) name += c == '%' ? std::string("%%") : std::string(1, c);
     return "@echo off\r\n"
            "rem Kept by FFB Co-op: opens the Report a bug screen.\r\n"
-           "chcp 65001 >nul\r\n"
+           "chcp 65001 >nul <nul\r\n"
            "\"%~dp0..\\" + name + "\" " + kReportSwitch + "\r\n";
 }
 

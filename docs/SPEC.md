@@ -565,7 +565,7 @@ folder (`FFB Co-op dev\` for the dev exe). Double-clicking it runs the exe one f
 ```
 @echo off
 rem Kept by FFB Co-op: opens the Report a bug screen.
-chcp 65001 >nul
+chcp 65001 >nul <nul
 "%~dp0..\FFB Co-op.exe" --report
 ```
 

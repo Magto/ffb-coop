@@ -1420,7 +1420,7 @@ void test_report_cmd_kept() {
     // By hand from cmd's rules: %~dp0 is the .cmd's own folder with a trailing
     // backslash, so ..\\ is the game folder; %% is one % in a batch file.
     const std::string want = "@echo off\r\nrem Kept by FFB Co-op: opens the Report a bug screen.\r\n"
-                             "chcp 65001 >nul\r\n\"%~dp0..\\FFB Co-op.exe\" --report\r\n";
+                             "chcp 65001 >nul <nul\r\n\"%~dp0..\\FFB Co-op.exe\" --report\r\n";
     CHECK(ffb::report_cmd_text("FFB Co-op.exe") == want);
     CHECK(contains(ffb::report_cmd_text("FFB 100% Co-op (1).exe"), "\"%~dp0..\\FFB 100%% Co-op (1).exe\" --report\r\n"));
 
