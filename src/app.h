@@ -9,12 +9,15 @@
 #pragma once
 
 #include "channel.h"
+#include "log_finder.h"
 #include "net.h"
+#include "report.h"
 #include "selfupdate.h"
 #include "signature.h"
 
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -37,6 +40,15 @@ extern const char* const kCachedManifest;
 // When it is the only argument, run_app prints the version line and exits 0
 // before any network or folder work (the exe's own ctest checks use it).
 extern const char* const kVersionSwitch;
+
+// When it is the only argument, run_app runs the Report a bug screen
+// (run_report, docs/SPEC.md "Report a bug", #51) instead of the start flow:
+// no self-update, no package update, no game started.
+extern const char* const kReportSwitch;
+
+// The file in the package folder that runs `<exe> --report`, kept after every
+// good package update (#51).
+extern const char* const kReportCmd;
 
 // Everything the flow touches outside its own memory, except the game folder
 // itself, which the finder and the package update read and write directly.
@@ -70,6 +82,25 @@ public:
     // The public keys games.json and the manifest must be signed with: the
     // compiled-in ones (src/trusted_keys.h). A test hands in its own.
     virtual const TrustedKeys& trusted_keys() { return ffb::trusted_keys(); }
+
+    // --- the Report a bug screen (#51) ---------------------------------------
+    // The defaults are a PC with no player at the keyboard: no input, no
+    // clipboard, no known folders, nothing to scrub. The Windows AppIo and the
+    // tests' fake give their own.
+
+    // One line the player typed, without its line break, UTF-8. -> false when
+    // input has ended and nothing more will come.
+    virtual bool read_line(std::string* line) { (void)line; return false; }
+    // `text` with no line break after it: the answer is typed on the same line.
+    virtual void prompt(const std::string& text) { out(text); }
+    // Puts `text` on the clipboard. -> false when it could not.
+    virtual bool set_clipboard(const std::string& text) { (void)text; return false; }
+    // The user's AppData and ProgramData folders, for the logs block's roots.
+    virtual KnownFolders known_folders() { return KnownFolders(); }
+    // What a report's files must not carry about this PC.
+    virtual PcIdentity pc_identity() { return PcIdentity(); }
+    // Now, on the clock file times are on.
+    virtual std::filesystem::file_time_type now() { return std::filesystem::file_time_type::clock::now(); }
 };
 
 struct AppInput {
@@ -81,11 +112,26 @@ struct AppInput {
     // Which games.json is read and which package folder is written (#26):
     // this_channel() outside tests.
     const Channel* channel = &public_channel();
+    // The running exe's own file name, UTF-8, e.g. "FFB Co-op (1).exe" when the
+    // player's browser renamed it. Report a bug.cmd starts this one. Empty: the
+    // channel's exe_name.
+    std::string exe_file;
 };
 
 // The whole start. -> the process exit code: 0 when the package launcher was
 // started (or a self-update restarted the exe), 1 after an error screen.
 int run_app(const AppInput& in, AppIo& io);
+
+// The Report a bug screen (src/report_screen.cpp; docs/SPEC.md "Report a bug"):
+// the game from the games.json kept in the package folder, its logs listed and
+// ticked as the log finder says, the player's picks and note, then one upload.
+// Nothing is fetched but that upload. -> 0 when the code was shown or the
+// player quit, 1 after an error screen or a refused upload.
+int run_report(const AppInput& in, AppIo& io);
+
+// The text of Report a bug.cmd for the exe named `exe_file`, which sits one
+// folder up from it (the game folder). CRLF line ends.
+std::string report_cmd_text(const std::string& exe_file);
 
 #ifdef _WIN32
 // run_app with the Windows AppIo, this exe's folder and its own command line

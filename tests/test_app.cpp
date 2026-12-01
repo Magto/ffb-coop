@@ -8,13 +8,20 @@
 // The screen texts asserted here are copied from docs/SPEC.md, not from a run.
 // games.json and the manifest are served with a .sig made with RFC 8032's test
 // key (ffb_sign_test.h), the one key the fake launcher trusts (#21).
+//
+// The Report a bug screen (#51, docs/SPEC.md "Report a bug") runs over typed
+// lines handed in by the test, a fake clipboard, a fixed "now" and a fake
+// upload that records the one POST; its logs are real files in the temp folder.
 #include "ffb_test.h"
 #include "ffb_sign_test.h"
+#include "ffb_inflate.h"
 #include "app.h"
 #include "net.h"
 
+#include <chrono>
 #include <cstdlib>
 #include <ctime>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -53,6 +60,18 @@ struct FakeNet : ffb::Net {
         if (it == pages.end()) return 404;   // coopmods.com/games.json today
         if (it->second.first == 200) sink(it->second.second.data(), it->second.second.size());
         return it->second.first;
+    }
+    // The report's upload (#51): every POST recorded, answered with post_status
+    // and post_answer.
+    struct Post { std::string url; ffb::Headers headers; std::string body; };
+    std::vector<Post> posts;
+    int post_status = 200;
+    std::string post_answer = "{\"code\": \"MEW-7KQ2-H9TB\"}";
+    int post(const std::string& url, const ffb::Headers& headers, const std::string& body,
+             const ffb::Sink& sink) override {
+        posts.push_back({url, headers, body});
+        sink(post_answer.data(), post_answer.size());
+        return post_status;
     }
 };
 
@@ -115,6 +134,32 @@ struct FakeIo : ffb::AppIo {
     // hands in its own (#23).
     const ffb::TrustedKeys* trusted = nullptr;
     const ffb::TrustedKeys& trusted_keys() override { return trusted ? *trusted : ffb_test::test_keys(); }
+
+    // The report screen (#51): what the player types, one line each, then the
+    // end of input; the clipboard; the folders and names a report knows.
+    std::deque<std::string> lines;
+    int reads = 0;
+    bool read_line(std::string* line) override {
+        ++reads;
+        if (lines.empty()) return false;
+        *line = lines.front();
+        lines.pop_front();
+        return true;
+    }
+    std::vector<std::string> prompts;
+    void prompt(const std::string& text) override { prompts.push_back(text); }
+    bool clipboard_ok = true;
+    std::vector<std::string> clipboard;
+    bool set_clipboard(const std::string& text) override {
+        clipboard.push_back(text);
+        return clipboard_ok;
+    }
+    ffb::KnownFolders known;
+    ffb::KnownFolders known_folders() override { return known; }
+    ffb::PcIdentity who;
+    ffb::PcIdentity pc_identity() override { return who; }
+    fs::file_time_type now_ = fs::file_time_type::clock::now();
+    fs::file_time_type now() override { return now_; }
 };
 
 struct TempFolder {
@@ -1261,6 +1306,416 @@ void test_dev_none_found() {
     CHECK(!fs::exists(t.dev()) && !fs::exists(t.pkg()));
 }
 
+// --- Report a bug (#51) ----------------------------------------------------------
+
+const std::string kUploadUrl = "https://logs.example.test/launcher/v1/upload";
+const std::string kTraceNew  = "mewcoop_trace_20261201-120000.log";
+const std::string kTraceOld  = "mewcoop_trace_20261129-120000.log";
+const std::string kBoot      = "mewcoop_boot.log";
+const std::string kCode      = "MEW-7KQ2-H9TB";
+const std::string kPress     = "Press any key to exit.";
+const std::string kListHelp  = "Type a number to tick or untick it, Enter to go on, Q to quit.";
+
+// games.json as an earlier start kept it, Mewgenics with a logs block (docs/SPEC.md
+// "The logs block"): its traces and boot log in {package}\logs, crash logs under
+// {appdata}. `logs` false: the same file with no block.
+std::string report_games_json(bool logs = true) {
+    std::string g = game_json("mewgenics", "Mewgenics.exe");
+    if (logs) {
+        g.pop_back();   // the closing brace
+        g += ",\"logs\":{\"kind\":\"launcher-v1\",\"upload\":\"" + kUploadUrl + "\",\"files\":["
+             "{\"in\":\"{package}\\\\logs\",\"match\":\"mewcoop_trace_*.log\",\"what\":\"trace\"},"
+             "{\"in\":\"{package}\\\\logs\",\"match\":\"mewcoop_boot.log\",\"what\":\"boot\",\"tail_kb\":256},"
+             "{\"in\":\"{appdata}\\\\Glaiel Games\\\\Mewgenics\\\\logs\",\"match\":\"crash_*.txt\",\"what\":\"crash\"}]}}";
+    }
+    return "{\"schema\":1,\"signed_as\":\"games.json\",\"launcher\":{\"version\":\"0.1.0\",\"url\":\"" + kSelfUrl +
+           "\",\"sha256\":\"" + kSha0 + "\",\"size\":1},\"games\":[" + g + "]}";
+}
+
+// A log of `bytes` bytes at `p`, last written `age` before io's "now".
+void log_file(const FakeIo& io, const fs::path& p, std::chrono::minutes age, const std::string& text) {
+    write(p, text);
+    fs::last_write_time(p, io.now_ - age);
+}
+
+// A game folder after a good start, with three logs: the newest trace (5 min,
+// 3000 bytes, the PC's user name in it), the boot log (10 min, 300 bytes) and
+// an older trace (2 days, 2 MiB). The finder ticks the first two.
+void report_setup(const TempFolder& t, FakeIo& io, bool logs = true) {
+    write(t.path / "Mewgenics.exe", "game");
+    write(t.pkg() / "games.json", report_games_json(logs));
+    const std::string head = "trace of C:\\Users\\Kalle\\Games, user Kalle\n";
+    log_file(io, t.pkg() / "logs" / kTraceNew, std::chrono::minutes(5), head + std::string(3000 - head.size(), 't'));
+    log_file(io, t.pkg() / "logs" / kBoot, std::chrono::minutes(10), std::string(300, 'b'));
+    log_file(io, t.pkg() / "logs" / kTraceOld, std::chrono::minutes(2 * 24 * 60), std::string(2 * 1024 * 1024, 'o'));
+    io.known.appdata = t.path / "appdata";   // no crash logs there
+    io.who.profile = "C:\\Users\\Kalle";
+    io.who.user = "Kalle";
+}
+
+std::string header(const ffb::Headers& h, const std::string& name) {
+    for (const auto& kv : h)
+        if (kv.first == name) return kv.second;
+    return "<none>";
+}
+
+// %XX back to the byte, by RFC 3986; anything else as it is.
+std::string url_decode(const std::string& s) {
+    std::string out;
+    for (std::size_t i = 0; i < s.size(); ++i) {
+        if (s[i] == '%' && i + 2 < s.size()) {
+            out += static_cast<char>(std::stoi(s.substr(i + 1, 2), nullptr, 16));
+            i += 2;
+        } else {
+            out += s[i];
+        }
+    }
+    return out;
+}
+
+bool contains(const std::string& s, const std::string& part) { return s.find(part) != std::string::npos; }
+
+std::size_t count(const std::vector<std::string>& lines, const std::string& l) {
+    std::size_t n = 0;
+    for (const auto& x : lines) if (x == l) ++n;
+    return n;
+}
+
+void test_report_switch() {
+    std::printf("--report alone: the report screen; no games.json fetched, no self-update, no sweep, no game started\n");
+    TempFolder t;
+    install(t);
+    FakeIo io;
+    report_setup(t, io);
+    serve_all(io);
+    io.lines = {"q"};
+    CHECK(ffb::run_app(input(t, "--report"), io) == 0);
+    CHECK(io.outs.size() >= 2 && io.outs[0].rfind("FFB Co-op ", 0) == 0 && io.outs[1] == "Report a bug -- mewgenics");
+    CHECK(io.net_.asked.empty());
+    CHECK(io.self_.downloads == 0 && io.self_.restarts == 0);
+    CHECK(io.self_.removed.empty());   // the sweep did not run either
+    CHECK(io.starts.empty());
+    CHECK(!fs::exists(t.pkg() / ffb::kReportCmd));   // nothing written: no package update ran
+
+    FakeIo io2;
+    report_setup(t, io2);
+    io2.lines = {"q"};
+    CHECK(ffb::run_app(input(t, "--report \t "), io2) == 0);   // trailing blanks as typed
+    CHECK(has(io2.outs, "Report a bug -- mewgenics"));
+    CHECK(io2.starts.empty());
+
+    std::printf("--report with more arguments: not the switch, passed on like any other (the start runs)\n");
+    for (const std::string tail : {"--report -x", "-x --report", "--reports"}) {
+        FakeIo io3;
+        serve_all(io3);
+        CHECK(ffb::run_app(input(t, tail), io3) == 0);
+        CHECK(!has(io3.outs, "Report a bug -- mewgenics"));
+        CHECK(io3.starts.size() == 1 &&
+              io3.starts[0].cmdline == q(t.pkg() / kLoader) + " " + q(t.path / "Mewgenics.exe") + " " + tail);
+    }
+}
+
+void test_report_cmd_kept() {
+    std::printf("Report a bug.cmd: written in the package folder by a good package update, runs <exe> --report\n");
+    // By hand from cmd's rules: %~dp0 is the .cmd's own folder with a trailing
+    // backslash, so ..\\ is the game folder; %% is one % in a batch file.
+    const std::string want = "@echo off\r\nrem Kept by FFB Co-op: opens the Report a bug screen.\r\n"
+                             "chcp 65001 >nul <nul\r\n\"%~dp0..\\FFB Co-op.exe\" --report\r\n";
+    CHECK(ffb::report_cmd_text("FFB Co-op.exe") == want);
+    CHECK(contains(ffb::report_cmd_text("FFB 100% Co-op (1).exe"), "\"%~dp0..\\FFB 100%% Co-op (1).exe\" --report\r\n"));
+
+    TempFolder t;
+    write(t.path / "Mewgenics.exe", "game");
+    {
+        // A failed update first: nothing kept. Then a good one keeps it.
+        FakeIo io;
+        serve_all(io);
+        io.net_.pages[kBase + kDll] = {200, "tampered"};
+        CHECK(ffb::run_app(input(t), io) == 1);
+        CHECK(!fs::exists(t.pkg() / ffb::kReportCmd));
+    }
+    {
+        FakeIo io;
+        serve_all(io);
+        CHECK(ffb::run_app(input(t), io) == 0);
+        CHECK(read(t.pkg() / ffb::kReportCmd) == want);
+    }
+    {
+        // Renamed by the browser: the .cmd starts the exe as it is named now;
+        // a stale one is written over.
+        FakeIo io;
+        serve_all(io);
+        ffb::AppInput in = input(t);
+        in.exe_file = "FFB Co-op (1).exe";
+        CHECK(ffb::run_app(in, io) == 0);
+        CHECK(read(t.pkg() / ffb::kReportCmd) == ffb::report_cmd_text("FFB Co-op (1).exe"));
+        CHECK(contains(read(t.pkg() / ffb::kReportCmd), "\"%~dp0..\\FFB Co-op (1).exe\" --report"));
+    }
+    {
+        // Every good start keeps it: deleted, it is back after the next one.
+        fs::remove(t.pkg() / ffb::kReportCmd);
+        FakeIo io;
+        serve_all(io);
+        CHECK(ffb::run_app(input(t), io) == 0);
+        CHECK(read(t.pkg() / ffb::kReportCmd) == want);
+    }
+}
+
+void test_report_cmd_dev() {
+    std::printf("the dev exe keeps its Report a bug.cmd in FFB Co-op dev\\, naming FFB Co-op - dev.exe\n");
+    TempFolder t;
+    write(t.path / "Mewgenics.exe", "game");
+    FakeIo io;
+    serve_dev(io);
+    CHECK(ffb::run_app(dev_input(t), io) == 0);
+    CHECK(read(t.dev() / ffb::kReportCmd) == ffb::report_cmd_text("FFB Co-op - dev.exe"));
+    CHECK(contains(read(t.dev() / ffb::kReportCmd), "\"%~dp0..\\FFB Co-op - dev.exe\" --report"));
+    CHECK(!fs::exists(t.pkg()));
+}
+
+void test_report_send() {
+    std::printf("report: the list with its default ticks, Enter, a note, one upload, the code shown and on the clipboard\n");
+    TempFolder t;
+    FakeIo io;
+    report_setup(t, io);
+    io.lines = {"", "desync after the second fight"};
+    CHECK(ffb::run_app(input(t, "--report"), io) == 0);
+    // The list, worked out by hand from the files report_setup wrote: newest
+    // first; the newest trace and the boot log ticked; 3000 bytes is 3 KB,
+    // 2 MiB is 2.0 MB.
+    CHECK(has(io.outs, "  [x]  1  " + kTraceNew + "  (mod trace, 3 KB, 5 min ago)"));
+    CHECK(has(io.outs, "  [x]  2  " + kBoot + "  (mod boot log, 300 B, 10 min ago)"));
+    CHECK(has(io.outs, "  [ ]  3  " + kTraceOld + "  (mod trace, 2.0 MB, 2 days ago)"));
+    CHECK(has(io.outs, kListHelp));
+    CHECK(has(io.outs, "What happened? (optional, your Discord name too if you like):"));
+    CHECK(io.prompts.size() == 1 && io.prompts[0] == "> ");
+    CHECK(io.net_.posts.size() == 1);
+    if (io.net_.posts.size() == 1) {
+        const auto& p = io.net_.posts[0];
+        CHECK(p.url == kUploadUrl);
+        CHECK(header(p.headers, "X-Game") == "mewgenics");
+        const std::string files = header(p.headers, "X-Files");
+        CHECK(files.rfind(kTraceNew + ".gz:", 0) == 0 && contains(files, "," + kBoot + ".gz:"));
+        CHECK(!contains(files, kTraceOld));
+        CHECK(url_decode(header(p.headers, "X-Note")) == "desync after the second fight");
+        // The trace went through the scrub with this PC's names: in the file
+        // on disk, gone from what was sent.
+        std::string sent;
+        std::size_t used = 0;
+        CHECK(ffb_test::gunzip(p.body, &sent, &used));
+        CHECK(contains(read(t.pkg() / "logs" / kTraceNew), "Kalle"));
+        CHECK(sent.rfind("trace of <home>\\Games, user <user>\n", 0) == 0);
+        CHECK(!contains(sent, "Kalle"));
+    }
+    CHECK(has(io.outs, "Sent. Your code is " + kCode + " -- put it in your bug report."));
+    CHECK(io.clipboard.size() == 1 && io.clipboard[0] == kCode);
+    CHECK(has(io.outs, "Your code " + kCode + " is on the clipboard too: paste it into your bug report on our Discord."));
+    CHECK(io.keys == 1 && !io.errs.empty() && io.errs.back() == kPress);
+    CHECK(io.starts.empty());
+
+    std::printf("report: the clipboard refused -- the code is still printed, and the line says to copy it\n");
+    FakeIo io2;
+    report_setup(t, io2);
+    io2.clipboard_ok = false;
+    io2.lines = {"", ""};
+    CHECK(ffb::run_app(input(t, "--report"), io2) == 0);
+    CHECK(has(io2.outs, "Sent. Your code is " + kCode + " -- put it in your bug report."));
+    CHECK(has(io2.errs, "Could not put the code on the clipboard -- copy " + kCode + " from here."));
+    CHECK(io2.net_.posts.size() == 1 && header(io2.net_.posts[0].headers, "X-Note") == "<none>");   // no note
+}
+
+void test_report_toggle() {
+    std::printf("report: typing a number ticks or unticks it; the upload carries exactly the ticked files\n");
+    TempFolder t;
+    FakeIo io;
+    report_setup(t, io);
+    io.lines = {"3", "1", "1", "1", " 2 ", "", ""};   // tick 3; untick, tick, untick 1; untick 2: only 3 left
+    CHECK(ffb::run_app(input(t, "--report"), io) == 0);
+    CHECK(count(io.outs, kListHelp) == 6);   // the list again after every number
+    CHECK(has(io.outs, "  [x]  3  " + kTraceOld + "  (mod trace, 2.0 MB, 2 days ago)"));
+    CHECK(has(io.outs, "  [ ]  1  " + kTraceNew + "  (mod trace, 3 KB, 5 min ago)"));
+    CHECK(io.net_.posts.size() == 1);
+    if (io.net_.posts.size() == 1) {
+        const std::string files = header(io.net_.posts[0].headers, "X-Files");
+        CHECK(files.rfind(kTraceOld + ".gz:", 0) == 0);
+        CHECK(!contains(files, kTraceNew) && !contains(files, kBoot) && !contains(files, ","));
+    }
+
+    std::printf("report: anything else typed is one line and the list again; nothing changes\n");
+    FakeIo io2;
+    report_setup(t, io2);
+    io2.lines = {"4", "0", "x", "q"};
+    CHECK(ffb::run_app(input(t, "--report"), io2) == 0);
+    CHECK(count(io2.errs, "Type a number from 1 to 3, Enter to go on, or Q to quit.") == 3);
+    CHECK(io2.net_.posts.empty());
+}
+
+void test_report_untick_all() {
+    std::printf("report: every file unticked -- Enter sends nothing and says so; Q then quits\n");
+    TempFolder t;
+    FakeIo io;
+    report_setup(t, io);
+    io.lines = {"1", "2", "", "Q"};
+    CHECK(ffb::run_app(input(t, "--report"), io) == 0);
+    CHECK(has(io.errs, "Nothing is ticked -- tick a number, or Q to quit."));
+    CHECK(io.net_.posts.empty());
+    CHECK(io.clipboard.empty());
+    CHECK(has(io.outs, "Nothing was sent."));
+    // The same screen, one file ticked back, does send: the probe above could see a POST.
+    FakeIo io2;
+    report_setup(t, io2);
+    io2.lines = {"1", "2", "", "2", "", ""};
+    CHECK(ffb::run_app(input(t, "--report"), io2) == 0);
+    CHECK(io2.net_.posts.size() == 1);
+}
+
+void test_report_quit() {
+    std::printf("report: Q quits at once -- nothing sent, no key wait, exit 0; the end of input is the same with exit 1\n");
+    TempFolder t;
+    FakeIo io;
+    report_setup(t, io);
+    io.lines = {"q"};
+    CHECK(ffb::run_app(input(t, "--report"), io) == 0);
+    CHECK(io.net_.posts.empty());
+    CHECK(io.keys == 0);
+    CHECK(io.outs.back() == "Nothing was sent.");
+    CHECK(io.reads == 1);   // the note was never asked for
+
+    FakeIo io2;
+    report_setup(t, io2);   // nothing typed at all: input ended
+    CHECK(ffb::run_app(input(t, "--report"), io2) == 1);
+    CHECK(io2.net_.posts.empty() && io2.keys == 0 && io2.outs.back() == "Nothing was sent.");
+
+    FakeIo io3;
+    report_setup(t, io3);
+    io3.lines = {""};   // ended at the note: nothing is sent unasked
+    CHECK(ffb::run_app(input(t, "--report"), io3) == 1);
+    CHECK(io3.net_.posts.empty());
+
+    FakeIo io4;   // the positive branch: the same screen with a note line does send
+    report_setup(t, io4);
+    io4.lines = {"", "x"};
+    CHECK(ffb::run_app(input(t, "--report"), io4) == 0);
+    CHECK(io4.net_.posts.size() == 1);
+}
+
+void test_report_note_cut() {
+    std::printf("report: a note over 500 characters is cut to its first 500, whole characters; 500 is not cut\n");
+    TempFolder t;
+    std::string a600;
+    for (int i = 0; i < 600; ++i) a600 += "\xC3\xA5";   // "å", two bytes each
+    const std::string a500 = a600.substr(0, 1000);
+    const std::string cut_line = "Your note was cut to its first 500 characters.";
+    FakeIo io;
+    report_setup(t, io);
+    io.lines = {"", a600};
+    CHECK(ffb::run_app(input(t, "--report"), io) == 0);
+    CHECK(has(io.outs, cut_line));
+    CHECK(io.net_.posts.size() == 1 && url_decode(header(io.net_.posts[0].headers, "X-Note")) == a500);
+
+    FakeIo io2;
+    report_setup(t, io2);
+    io2.lines = {"", a500};
+    CHECK(ffb::run_app(input(t, "--report"), io2) == 0);
+    CHECK(!has(io2.outs, cut_line));
+    CHECK(io2.net_.posts.size() == 1 && url_decode(header(io2.net_.posts[0].headers, "X-Note")) == a500);
+
+    // 501 characters, the last a space: folded first, so nothing is cut.
+    FakeIo io3;
+    report_setup(t, io3);
+    io3.lines = {"", "  " + a500 + " \r"};
+    CHECK(ffb::run_app(input(t, "--report"), io3) == 0);
+    CHECK(!has(io3.outs, cut_line));
+    CHECK(io3.net_.posts.size() == 1 && url_decode(header(io3.net_.posts[0].headers, "X-Note")) == a500);
+}
+
+void test_report_refused() {
+    std::printf("report: a refused upload is one line and a key wait, exit 1, sent once, nothing on the clipboard\n");
+    TempFolder t;
+    FakeIo io;
+    report_setup(t, io);
+    io.net_.post_status = 503;
+    io.net_.post_answer = "busy";
+    io.lines = {"", ""};
+    CHECK(ffb::run_app(input(t, "--report"), io) == 1);
+    CHECK(io.net_.posts.size() == 1);
+    CHECK(io.errs.size() == 3);
+    if (io.errs.size() == 3) {
+        CHECK(io.errs[0] == "The log server is busy -- try again in a minute.");
+        CHECK(io.errs[1] == "To try again, start Report a bug again.");
+        CHECK(io.errs[2] == kPress);
+    }
+    CHECK(io.keys == 1);
+    CHECK(io.clipboard.empty());
+}
+
+void test_report_cannot() {
+    std::printf("report: no games.json kept yet -- one screen, a key wait, exit 1, nothing read or sent\n");
+    {
+        TempFolder t;
+        write(t.path / "Mewgenics.exe", "game");
+        FakeIo io;
+        io.lines = {""};
+        CHECK(ffb::run_app(input(t, "--report"), io) == 1);
+        CHECK(io.errs.size() == 3);
+        if (io.errs.size() == 3) {
+            CHECK(io.errs[0] == "Report a bug needs FFB Co-op set up in " + t.str() + " first.");
+            CHECK(io.errs[1] == "Start FFB Co-op.exe once with the internet on, then try again.");
+        }
+        CHECK(io.reads == 0 && io.net_.posts.empty() && io.net_.asked.empty() && io.keys == 1);
+    }
+    std::printf("report: the game has no logs block -- it cannot send reports from here yet\n");
+    {
+        TempFolder t;
+        FakeIo io;
+        report_setup(t, io, false);
+        CHECK(ffb::run_app(input(t, "--report"), io) == 1);
+        CHECK(!io.errs.empty() && io.errs[0] == "mewgenics's co-op mod cannot send bug reports from here yet.");
+        CHECK(io.reads == 0 && io.net_.posts.empty() && io.keys == 1);
+    }
+    std::printf("report: no logs from the last 7 days -- one screen, exit 1\n");
+    {
+        TempFolder t;
+        FakeIo io;
+        report_setup(t, io);
+        fs::remove_all(t.pkg() / "logs");
+        CHECK(ffb::run_app(input(t, "--report"), io) == 1);
+        CHECK(io.errs.size() == 3 && io.errs[0] == "No mewgenics logs from the last 7 days were found.");
+        CHECK(io.reads == 0 && io.net_.posts.empty() && io.keys == 1);
+    }
+    std::printf("report: the game exe gone from the folder -- the none screen\n");
+    {
+        TempFolder t;
+        FakeIo io;
+        report_setup(t, io);
+        fs::remove(t.path / "Mewgenics.exe");
+        CHECK(ffb::run_app(input(t, "--report"), io) == 1);
+        CHECK(!io.errs.empty() && io.errs[0] == "Could not find a FFB modded game in " + t.str());
+        CHECK(io.net_.posts.empty());
+    }
+}
+
+void test_report_unreadable() {
+    std::printf("report: a ticked file that will not pack says so and goes back to the list; untick it and it sends\n");
+    TempFolder t;
+    FakeIo io;
+    report_setup(t, io);
+    // The older trace made one byte over 64 MiB, the most the packer reads of
+    // one file (docs/SPEC.md "What a report sends"), then ticked by hand.
+    const fs::path big = t.pkg() / "logs" / kTraceOld;
+    {
+        std::ofstream f(big, std::ios::binary | std::ios::trunc);
+        f.seekp(64ll * 1024 * 1024);
+        f.put('x');
+    }
+    fs::last_write_time(big, io.now_ - std::chrono::minutes(2 * 24 * 60));
+    io.lines = {"3", "", "3", "", ""};
+    CHECK(ffb::run_app(input(t, "--report"), io) == 0);
+    CHECK(has(io.errs, kTraceOld + " is too big to send (over 64 MiB) -- untick it."));
+    CHECK(io.net_.posts.size() == 1);
+    if (io.net_.posts.size() == 1) CHECK(!contains(header(io.net_.posts[0].headers, "X-Files"), kTraceOld));
+}
+
 }  // namespace
 
 int main() {
@@ -1298,6 +1753,17 @@ int main() {
     test_dev_login_refused();
     test_dev_self_update();
     test_dev_none_found();
+    test_report_switch();
+    test_report_cmd_kept();
+    test_report_cmd_dev();
+    test_report_send();
+    test_report_toggle();
+    test_report_untick_all();
+    test_report_quit();
+    test_report_note_cut();
+    test_report_refused();
+    test_report_cannot();
+    test_report_unreadable();
     std::printf("every key wait came after \"Press any key to exit.\"\n");
     CHECK(g_bad_waits == 0);
     return ffb_test_result();

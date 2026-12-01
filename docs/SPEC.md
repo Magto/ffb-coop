@@ -63,6 +63,10 @@ older than the running launcher or invalid — the launcher follows [Offline](#o
 0 before step 1: no network, nothing read or written in the folder. With any other argument beside
 it, `--version` is passed on to the package launcher like the rest (#6).
 
+`FFB Co-op.exe --report`, with `--report` as its only argument, runs the [Report a bug](#report-a-bug) screen
+instead of steps 1–5: no games.json fetched, no self-update, no package update, no game started. With any other
+argument beside it, `--report` is passed on to the package launcher like the rest (#51).
+
 ## games.json
 
 Served at `https://ffbcoop.com/games.json`, UTF-8 JSON, without the site cookie (and at
@@ -238,6 +242,9 @@ A good (signed and valid) games.json is also saved as `FFB Co-op\games.json` onc
 offline start knows which exe names to look for **(spec default)**. After a good update the game's
 manifest is kept the same way, as `FFB Co-op\manifest.json`, so an offline start knows every
 required file of the package (#6).
+
+After every good update the launcher also keeps `FFB Co-op\Report a bug.cmd`, which starts it with `--report`
+([Report a bug](#report-a-bug), #51): written when it is missing or says something else, left alone otherwise.
 
 ## Signatures
 
@@ -544,6 +551,51 @@ Martin's pick: "Run installed, warn (Recommended)".
 - **games.json or the manifest unsigned or badly signed** — the same two cases, with
   `ffbcoop.com sent a file without a valid signature (<reason>)` ([Signatures](#signatures)).
 
+## Report a bug
+
+Added by #51, on Martin's pick (2026-11-30 20:52, Ledung question #1506, d1: "a — A "Report a bug" shortcut in the
+FFB Co-op folder (recommended)"; Decision on Magto/ffbcoop-server#80). The launcher is a console program with no
+window, so until the parked redesign the entry is a command-line switch and a console screen (the #80 plan,
+section 2).
+
+**How a player gets there.** After every good package update the launcher keeps `Report a bug.cmd` in the package
+folder (`FFB Co-op dev\` for the dev exe). Double-clicking it runs the exe one folder up, by the name it has now
+(a browser's `FFB Co-op (1).exe` included), with `--report`:
+
+```
+@echo off
+rem Kept by FFB Co-op: opens the Report a bug screen.
+chcp 65001 >nul <nul
+"%~dp0..\FFB Co-op.exe" --report
+```
+
+**The screen.**
+
+1. The game is found in the game folder from the games.json the last start kept in the package folder; nothing is
+   fetched to list the logs. No kept games.json: `Report a bug needs FFB Co-op set up in <game folder> first.` and
+   `Start FFB Co-op.exe once with the internet on, then try again.` No game, or two: the
+   [none](#no-game-found) and [two-games](#more-than-one-game-found) screens. A game with no valid
+   [logs block](#the-logs-block): `<game>'s co-op mod cannot send bug reports from here yet.`
+2. `Report a bug -- <game>`, the host the logs go to, then the logs the block finds, listed and ticked as
+   [What a report offers](#the-logs-block) says, one line each:
+   `  [x]  1  mewcoop_trace_20261130-201455.log  (mod trace, 3.2 MB, 12 min ago)`. The size is what is sent
+   (`last 256 KB` for a boot log's tail); the age is from now, so the screen needs no time zone. None found:
+   `No <game> logs from the last 7 days were found.` and a key wait.
+3. The player types a number and Enter to tick or untick that file, and the list is shown again; Enter alone goes
+   on; `Q` quits at once with `Nothing was sent.` and exit 0, no key wait. Enter with nothing ticked says
+   `Nothing is ticked -- tick a number, or Q to quit.` and sends nothing. Anything else typed is one line and the
+   list again.
+4. The ticked files are packed as [What a report sends](#the-logs-block) says. A file that cannot be read or is
+   over 64 MiB, or a set over 30 MiB packed, is one line and back to the list.
+5. `What happened? (optional, your Discord name too if you like):` and a `> ` prompt. The note is folded as the
+   route folds it; over 500 characters it is cut to its first 500 whole characters, and the screen says so.
+6. `Sending N files (X packed) to <host>...`, one upload. Stored: `Sent. Your code is MEW-7KQ2-H9TB -- put it in
+   your bug report.`, the code put on the clipboard (or a line saying to copy it), a key wait, exit 0. Anything
+   else: the one line for that answer, `To try again, start Report a bug again.`, a key wait, exit 1. Nothing is
+   sent twice by itself.
+
+When input ends before the player chose (a pipe, a closed console), nothing is sent and the exit is 1.
+
 ## The Mewgenics package
 
 Today's `mewcoop_loader.exe`, `mewcoop.dll` and `mewcoop_ui.swf`, under the same names. **Never
@@ -624,7 +676,8 @@ The console window's title is `FFB Co-op vN`; the first printed line stays `FFB 
 **Unit** (tier `code`): the folder finder and the update code as plain functions — an empty folder,
 one match, two matches, a malformed games.json, a package file with a bad sha256, a network file
 name with a path in it. Every validation rule above is a case, the logs block's among them, and what a report
-offers is tested in temporary folders (#49). The signature check: valid, missing,
+offers is tested in temporary folders (#49), and the Report a bug screen over typed lines, a fake clipboard and a
+fake upload (#51). The signature check: valid, missing,
 wrong key and a tampered byte, on games.json and on a manifest (#21).
 
 **By hand** (tier `manual`, Windows): in the Mewgenics folder it downloads the package and the game
