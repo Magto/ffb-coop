@@ -10,8 +10,10 @@
 #      builds the dev exe in a throwaway worktree, C:\src\ffb-coop-devbuild, with -DFFB_BUILD_DEV=ON;
 #   2. copies the exe back to build/Release/FFB Co-op - dev.exe here, checked against the VM's sha256, where
 #      `python tools/publish.py --dev` finds it;
-#   3. always, built or not, sends tools/vm_dev_sweep.ps1 the same way: it deletes the worktree and searches every
-#      file the job wrote in the VM for the password (exit 1 if one holds it).
+#   3. always, built or not, sends tools/vm_dev_sweep.ps1 the same way: it deletes the worktree, then searches for the
+#      password in the VM's clone C:\src\ffb-coop and the profile's .config (every file, any age) and in the files
+#      written during the job under C:\src, the user profile and C:\Windows\Temp (exit 1 if one holds it). Files Windows
+#      keeps locked, such as Windows and Teams caches, are named but not read; the rest of the VM's disk is not searched.
 #
 # The password is read from FFB_DEV_PASSWORD_FILE, else ~/.config/coopmods/ffb-dev-password: one line, mode 600. It
 # only ever travels as ssh's standard input -- never on a command line, in a file in the VM, in this script's output

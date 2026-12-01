@@ -27,7 +27,10 @@ Windows only (MSVC via CMake, same toolchain as mewgenics-coop); WSL cannot buil
   fails. The plain build never needs it. The dev exe is built in the `win11-build` VM by `tools/vm_dev_build.sh`, run
   on magto-mini (#52): it hands the VM the password from magto-mini's `~/.config/coopmods/ffb-dev-password` on ssh's
   standard input for that one build, copies the exe back to `build/Release/`, then deletes the VM's build tree and
-  checks that no file in the VM holds the password. The VM keeps no copy of it.
+  searches for the password in the VM's clone `C:\src\ffb-coop` and the profile's `.config` (every file, any age) and
+  in every file written during the job under `C:\src`, the user profile and `C:\Windows\Temp`. Files Windows keeps
+  locked, such as Windows and Teams caches, are named but not read; the rest of the VM's disk is not searched
+  (site/README.md, "Building the dev exe"). The VM keeps no copy of it.
 - The publish (`tools/publish.py`, `SHIP_CMD`) runs on magto-mini and signs with `~/.config/coopmods/signing.key`
   there (#52); `site/README.md`, "Publishing", says how.
 - Unit tests: `ctest --test-dir build -C Release --output-on-failure`

@@ -4,7 +4,8 @@
 # The password lives only in this process and its children: read from stdin, put in FFB_DEV_PASSWORD for the build
 # step alone (cmake/dev_password.cmake reads it from there), never written to a file by this script, never printed.
 # The build itself writes it into the build tree (the generated header, the objects, the exe); that tree is a
-# throwaway worktree, C:\src\ffb-coop-devbuild, which tools/vm_dev_sweep.ps1 searches and deletes afterwards.
+# throwaway worktree, C:\src\ffb-coop-devbuild, which tools/vm_dev_sweep.ps1 deletes afterwards before it searches
+# the places its header names (not the whole VM disk).
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'   # no CLIXML progress records on stderr ("Preparing modules for first use")
 $sha = '@SHA@'

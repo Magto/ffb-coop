@@ -1,5 +1,8 @@
-# vm_dev_sweep.ps1 -- after a dev exe build in the win11-build VM (#52): deletes the build tree and shows that no file
-# in the VM holds the dev password afterwards. Never run by hand: tools/vm_dev_build.sh sends it from magto-mini, with
+# vm_dev_sweep.ps1 -- after a dev exe build in the win11-build VM (#52): deletes the build tree, then searches for the
+# dev password in the VM's clone and the profile's .config (any age) and in the files written during the job under
+# C:\src, the user profile and C:\Windows\Temp (step 3 below). Files Windows keeps locked (Windows and Teams caches,
+# NTUSER.DAT) are named but not read, and the rest of the disk is not searched.
+# Never run by hand: tools/vm_dev_build.sh sends it from magto-mini, with
 # @SINCE@ (UTC, the job's start less a margin for clock drift) and @BUILT@ (1 when the build made the exe) filled in,
 # and the dev password as the one line on standard input. It prints counts and paths, never the password.
 #
