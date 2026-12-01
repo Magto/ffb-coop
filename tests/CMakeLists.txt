@@ -36,9 +36,15 @@ set_tests_properties(ffb_coop_offline_not_installed PROPERTIES
 add_test(NAME ffb_coop_offline_tries_coopmods COMMAND ffb_coop)
 set_tests_properties(ffb_coop_offline_tries_coopmods PROPERTIES
     PASS_REGULAR_EXPRESSION "\\[!\\] ffbcoop\\.com did not answer -- trying coopmods\\.com")
+# ffb_coop_report_not_set_up: `FFB Co-op.exe --report` in build\Release, where no
+# start has kept a games.json (#51): the screen says so and exits 1, with no
+# network asked (FFB_COOP_OFFLINE=1 besides) and no key wait under ctest's pipes.
+add_test(NAME ffb_coop_report_not_set_up COMMAND ffb_coop --report)
+set_tests_properties(ffb_coop_report_not_set_up PROPERTIES
+    PASS_REGULAR_EXPRESSION "Report a bug needs FFB Co-op set up in .* first\\.")
 # Every test that runs the exe: never the live server, and never a hang.
 set_tests_properties(ffb_coop_exits_0 ffb_coop_version_line ffb_coop_offline_not_installed
-    ffb_coop_offline_tries_coopmods PROPERTIES ENVIRONMENT "FFB_COOP_OFFLINE=1" TIMEOUT 30)
+    ffb_coop_offline_tries_coopmods ffb_coop_report_not_set_up PROPERTIES ENVIRONMENT "FFB_COOP_OFFLINE=1" TIMEOUT 30)
 
 # games.json parser and the network file-name rule (#3). third_party/json.hpp is
 # nlohmann/json 3.12.0, the copy mewgenics-coop's loader uses.
@@ -97,8 +103,10 @@ target_compile_options(test_signature PRIVATE /W3)
 add_test(NAME test_signature COMMAND test_signature)
 
 # #6: the start flow over a fake network, self-update, process start and key press,
-# against a real temporary game folder.
+# against a real temporary game folder; #51: the Report a bug screen over fake typed
+# lines, a fake clipboard and real log files in that folder.
 add_executable(test_app test_app.cpp ${CMAKE_SOURCE_DIR}/src/app.cpp ${CMAKE_SOURCE_DIR}/src/selfupdate.cpp
+    ${CMAKE_SOURCE_DIR}/src/report_screen.cpp ${CMAKE_SOURCE_DIR}/src/report.cpp ${CMAKE_SOURCE_DIR}/src/log_finder.cpp
     ${CMAKE_SOURCE_DIR}/src/games.cpp ${CMAKE_SOURCE_DIR}/src/finder.cpp ${CMAKE_SOURCE_DIR}/src/plain_name.cpp
     ${CMAKE_SOURCE_DIR}/src/package.cpp ${CMAKE_SOURCE_DIR}/src/net.cpp ${CMAKE_SOURCE_DIR}/src/channel.cpp
     ${CMAKE_SOURCE_DIR}/src/signature.cpp ${CMAKE_SOURCE_DIR}/third_party/tweetnacl.c)
@@ -108,6 +116,7 @@ add_test(NAME test_app COMMAND test_app)
 
 # #6: the command line handed to the package launcher -- quoting and passthrough.
 add_executable(test_cmdline test_cmdline.cpp ${CMAKE_SOURCE_DIR}/src/app.cpp ${CMAKE_SOURCE_DIR}/src/selfupdate.cpp
+    ${CMAKE_SOURCE_DIR}/src/report_screen.cpp ${CMAKE_SOURCE_DIR}/src/report.cpp ${CMAKE_SOURCE_DIR}/src/log_finder.cpp
     ${CMAKE_SOURCE_DIR}/src/games.cpp ${CMAKE_SOURCE_DIR}/src/finder.cpp ${CMAKE_SOURCE_DIR}/src/plain_name.cpp
     ${CMAKE_SOURCE_DIR}/src/package.cpp ${CMAKE_SOURCE_DIR}/src/net.cpp ${CMAKE_SOURCE_DIR}/src/channel.cpp
     ${CMAKE_SOURCE_DIR}/src/signature.cpp ${CMAKE_SOURCE_DIR}/third_party/tweetnacl.c)

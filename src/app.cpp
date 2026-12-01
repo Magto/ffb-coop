@@ -20,6 +20,7 @@
 // Every error screen ends with "Press any key to exit." and a key press, and
 // exits 1.
 #include "app.h"
+#include "app_screens.h"
 
 #include "ffb_version.h"
 #include "finder.h"
@@ -41,8 +42,10 @@ const char* const kPackageDirName  = kPublicPackageDir;
 const char* const kCachedGamesJson = "games.json";
 const char* const kCachedManifest  = "manifest.json";
 const char* const kVersionSwitch   = "--version";
+const char* const kReportSwitch    = "--report";
+const char* const kReportCmd       = "Report a bug.cmd";
 
-namespace {
+namespace screens {
 
 std::string join_path(const std::string& dir, const std::string& name) {
     return (fs::u8path(dir) / fs::u8path(name)).u8string();
@@ -101,6 +104,12 @@ int many_screen(const AppInput& in, AppIo& io, const std::vector<GameEntry>& mat
                                  exe_list(matches),
                              std::string(in.channel->exe_name) + " can only serve one game per folder."});
 }
+
+}  // namespace screens
+
+namespace {
+
+using namespace screens;
 
 int not_installed_screen(const AppInput& in, AppIo& io, const std::string& prefix) {
     return error_screen(io, {prefix + ", and FFB Co-op is not installed in " + in.game_folder +
@@ -185,6 +194,17 @@ std::string wrong_key(const std::string& reason) {
     return "ffbcoop.com sent a file signed by a key that may not sign it (" + reason + ")";
 }
 
+// Report a bug.cmd in the package folder (#51), rewritten only when it is
+// missing or says something else, so a good start does not touch it again.
+void keep_report_cmd(const AppInput& in, AppIo& io, const std::string& dir) {
+    const std::string path = join_path(dir, kReportCmd);
+    const std::string want = report_cmd_text(in.exe_file.empty() ? in.channel->exe_name : in.exe_file);
+    std::string have;
+    if (read_text(path, &have) && have == want) return;
+    if (!write_text(path, want)) io.err("Could not save " + path + " -- start Report a bug with " +
+                                        (in.exe_file.empty() ? in.channel->exe_name : in.exe_file) + " --report.");
+}
+
 std::string version_text(const Version& v) {
     return std::to_string(v.major) + "." + std::to_string(v.minor) + "." + std::to_string(v.patch);
 }
@@ -195,7 +215,12 @@ int run_app(const AppInput& in, AppIo& io) {
     io.out(ffb_version_line());
     // `FFB Co-op.exe --version`, as the only argument: the version line and
     // nothing else -- no network, no folder. Anything more is passed on.
-    if (in.arg_tail.substr(0, in.arg_tail.find_last_not_of(" \t") + 1) == kVersionSwitch) return 0;
+    const std::string only_arg = in.arg_tail.substr(0, in.arg_tail.find_last_not_of(" \t") + 1);
+    if (only_arg == kVersionSwitch) return 0;
+    // `--report`, as the only argument: the Report a bug screen instead of the
+    // start (#51) -- no self-update, no sweep, no package update, no game.
+    // With anything beside it, it is passed on like any other argument.
+    if (only_arg == kReportSwitch) return run_report(in, io);
     self_update_sweep(io.self_update_io());
 
     // --- 1. games.json ---
@@ -271,6 +296,7 @@ int run_app(const AppInput& in, AppIo& io) {
         if (!write_text(join_path(dir, kCachedManifest), pkg.manifest_text))
             io.err("Could not save " + join_path(dir, kCachedManifest) +
                    " -- an offline start will not find the package.");
+        keep_report_cmd(in, io, dir);
         break;
     // Unreachable or Invalid: the manifest kept from the last good update decides.
     case PackageOutcome::Unreachable: return offline_start_game(in, io, kUnreachable, game);
@@ -286,6 +312,18 @@ int run_app(const AppInput& in, AppIo& io) {
 
     // --- 5. start ---
     return start_launcher(in, io, game);
+}
+
+std::string report_cmd_text(const std::string& exe_file) {
+    // In a .cmd a % is expanded even inside quotes; %% is a plain one. A file
+    // name cannot hold a quote, so the quotes around it always pair up. The
+    // UTF-8 code page first, so cmd reads a name like "Spel å.exe" as written.
+    std::string name;
+    for (char c : exe_file) name += c == '%' ? std::string("%%") : std::string(1, c);
+    return "@echo off\r\n"
+           "rem Kept by FFB Co-op: opens the Report a bug screen.\r\n"
+           "chcp 65001 >nul\r\n"
+           "\"%~dp0..\\" + name + "\" " + kReportSwitch + "\r\n";
 }
 
 // --- command line ---------------------------------------------------------------

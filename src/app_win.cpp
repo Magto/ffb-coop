@@ -12,8 +12,10 @@
 
 #include <windows.h>
 #include <conio.h>
+#include <shlobj.h>
 
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -47,6 +49,15 @@ bool is_console(DWORD which) {
 bool offline_for_tests() {
     wchar_t flag[8] = {};
     return GetEnvironmentVariableW(L"FFB_COOP_OFFLINE", flag, 8) > 0 && flag[0] == L'1';
+}
+
+// A known folder's path, or empty when Windows has none for this user.
+std::filesystem::path known_folder(REFKNOWNFOLDERID id) {
+    PWSTR p = nullptr;
+    std::filesystem::path out;
+    if (SUCCEEDED(SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, nullptr, &p)) && p) out = p;
+    CoTaskMemFree(p);
+    return out;
 }
 
 class NoNet : public Net {
@@ -120,6 +131,80 @@ public:
         std::fflush(stderr);
     }
 
+    // --- the Report a bug screen (#51) ---
+
+    // At a console, ReadConsoleW, so any character the player types arrives
+    // as itself whatever the code page; from a pipe or a file, the bytes as
+    // they are, taken as UTF-8.
+    bool read_line(std::string* line) override {
+        std::fflush(stdout);
+        line->clear();
+        if (is_console(STD_INPUT_HANDLE)) {
+            std::wstring w;
+            wchar_t buf[512];
+            for (;;) {
+                DWORD got = 0;
+                if (!ReadConsoleW(GetStdHandle(STD_INPUT_HANDLE), buf, 512, &got, nullptr) || got == 0)
+                    return false;
+                w.append(buf, got);
+                if (w.back() == L'\n') break;
+            }
+            while (!w.empty() && (w.back() == L'\n' || w.back() == L'\r')) w.pop_back();
+            *line = narrow(w);
+            return true;
+        }
+        int c;
+        bool any = false;
+        while ((c = std::getchar()) != EOF) {
+            any = true;
+            if (c == '\n') break;
+            *line += static_cast<char>(c);
+        }
+        if (!line->empty() && line->back() == '\r') line->pop_back();
+        return any;
+    }
+
+    void prompt(const std::string& text) override {
+        std::printf("%s", text.c_str());
+        std::fflush(stdout);
+    }
+
+    // CF_UNICODETEXT, through a message-only window of our own: the clipboard
+    // wants an owner window, and a console program has none.
+    bool set_clipboard(const std::string& text) override {
+        const std::wstring w = widen(text);
+        HWND owner = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
+        bool ok = false;
+        if (OpenClipboard(owner)) {
+            if (EmptyClipboard()) {
+                const SIZE_T bytes = (w.size() + 1) * sizeof(wchar_t);
+                HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, bytes);
+                if (h) {
+                    if (void* p = GlobalLock(h)) {
+                        std::memcpy(p, w.c_str(), bytes);
+                        GlobalUnlock(h);
+                        ok = SetClipboardData(CF_UNICODETEXT, h) != nullptr;
+                    }
+                    if (!ok) GlobalFree(h);   // the clipboard owns it only once set
+                }
+            }
+            CloseClipboard();
+        }
+        if (owner) DestroyWindow(owner);
+        return ok;
+    }
+
+    KnownFolders known_folders() override {
+        KnownFolders k;
+        k.appdata      = known_folder(FOLDERID_RoamingAppData);
+        k.localappdata = known_folder(FOLDERID_LocalAppData);
+        k.locallow     = known_folder(FOLDERID_LocalAppDataLow);
+        k.programdata  = known_folder(FOLDERID_ProgramData);
+        return k;
+    }
+
+    PcIdentity pc_identity() override { return this_pc_identity(); }
+
 private:
     WinHttpNet net_;
     NoNet      no_net_;
@@ -127,18 +212,27 @@ private:
     MirrorNet  mirror_;
 };
 
-std::wstring self_folder() {
+std::wstring self_path() {
     std::vector<wchar_t> buf(MAX_PATH);
     for (;;) {
         const DWORD n = GetModuleFileNameW(nullptr, buf.data(), (DWORD)buf.size());
         if (n == 0) return std::wstring();
-        if (n < buf.size()) {
-            std::wstring path(buf.data(), n);
-            const size_t slash = path.find_last_of(L"\\/");
-            return slash == std::wstring::npos ? std::wstring() : path.substr(0, slash);
-        }
+        if (n < buf.size()) return std::wstring(buf.data(), n);
         buf.resize(buf.size() * 2);
     }
+}
+
+std::wstring self_folder() {
+    const std::wstring path = self_path();
+    const size_t slash = path.find_last_of(L"\\/");
+    return slash == std::wstring::npos ? std::wstring() : path.substr(0, slash);
+}
+
+// The exe's own file name, as the player has it (Report a bug.cmd starts it).
+std::wstring self_file() {
+    const std::wstring path = self_path();
+    const size_t slash = path.find_last_of(L"\\/");
+    return slash == std::wstring::npos ? path : path.substr(slash + 1);
 }
 
 }  // namespace
@@ -153,6 +247,7 @@ int run_windows() {
     in.arg_tail    = command_line_tail(narrow(GetCommandLineW()));
     in.running     = running_version();
     in.channel     = &this_channel();
+    in.exe_file    = narrow(self_file());
     // Inherited by the package launcher (src/channel.h, launcher_env).
     if (const char* env = in.channel->launcher_env) {
         const std::string kv(env);
