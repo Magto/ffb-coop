@@ -45,6 +45,10 @@ function(ffb_coop_exe target output_name)
         src/plain_name.cpp src/package.cpp src/net.cpp src/channel.cpp)
     # The package launcher's environment: SteamAppId for a genuine Steam copy (#28).
     target_sources(${target} PRIVATE src/child_env.cpp)
+    # A bug report's scrub, gzip and send to the shared launcher upload route
+    # (#50), built so it compiles with the exe. Nothing calls it yet: the
+    # screen is its own card.
+    target_sources(${target} PRIVATE src/report.cpp)
     # The ed25519 signature check on games.json and the manifest (#21); the
     # arithmetic is TweetNaCl, public domain (THIRD-PARTY-NOTICES.md).
     target_sources(${target} PRIVATE src/signature.cpp third_party/tweetnacl.c)

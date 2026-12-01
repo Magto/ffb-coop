@@ -172,6 +172,10 @@ int MirrorNet::get(const std::string& url, const Sink& sink) {
     return status;
 }
 
+int MirrorNet::post(const std::string& url, const Headers& headers, const std::string& body, const Sink& sink) {
+    return inner_.post(url, headers, body, sink);
+}
+
 #ifdef _WIN32
 
 namespace {
@@ -247,6 +251,65 @@ int WinHttpNet::get(const std::string& url_utf8, const Sink& sink) {
             if (n == 0) break;
             if (!sink(buf.data(), n)) break;
         }
+    }
+    WinHttpCloseHandle(req);
+    WinHttpCloseHandle(conn);
+    return (int)status;
+}
+
+int WinHttpNet::post(const std::string& url_utf8, const Headers& headers, const std::string& body, const Sink& sink) {
+    if (!session_) return 0;
+    if (body.size() > 0xFFFFFFFEu) return 0;   // WinHTTP's lengths are 32-bit
+    const std::wstring url = widen(url_utf8);
+    URL_COMPONENTS uc = {sizeof(uc)};
+    uc.dwSchemeLength = uc.dwHostNameLength = uc.dwUrlPathLength = uc.dwExtraInfoLength = (DWORD)-1;
+    if (!WinHttpCrackUrl(url.c_str(), 0, 0, &uc)) return 0;
+    if (uc.nScheme != INTERNET_SCHEME_HTTPS && uc.nScheme != INTERNET_SCHEME_HTTP) return 0;
+    const std::wstring host(uc.lpszHostName, uc.dwHostNameLength);
+    std::wstring path(uc.lpszUrlPath, uc.dwUrlPathLength);
+    path.append(uc.lpszExtraInfo, uc.dwExtraInfoLength);
+    if (host.empty()) return 0;
+    if (path.empty()) path = L"/";
+
+    HINTERNET conn = WinHttpConnect(session_, host.c_str(), uc.nPort, 0);
+    if (!conn) return 0;
+    HINTERNET req = WinHttpOpenRequest(conn, L"POST", path.c_str(), nullptr, WINHTTP_NO_REFERER,
+                                       WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                       uc.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0);
+    if (!req) { WinHttpCloseHandle(conn); return 0; }
+    // 3 s to resolve and connect, as get; each send and each read of the answer
+    // may take the receive timeout, so a 30 MB upload on a slow line still goes.
+    WinHttpSetTimeouts(req, 3000, 3000, (int)timeout_ms_, (int)timeout_ms_);
+    // A redirect would send the files somewhere the caller did not name.
+    DWORD never = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+    WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &never, sizeof(never));
+
+    // The headers as one block; WinHTTP adds Content-Length from the length
+    // given below, and sends no Expect and no chunked encoding.
+    std::wstring head;
+    for (const auto& h : headers) head += widen(h.first) + L": " + widen(h.second) + L"\r\n";
+
+    DWORD status = 0;
+    const DWORD len = (DWORD)body.size();
+    if (!WinHttpSendRequest(req, head.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : head.c_str(),
+                            head.empty() ? 0 : (DWORD)-1L,
+                            len ? (LPVOID)body.data() : WINHTTP_NO_REQUEST_DATA, len, len, 0) ||
+        !WinHttpReceiveResponse(req, nullptr)) {
+        WinHttpCloseHandle(req); WinHttpCloseHandle(conn);
+        return 0;
+    }
+    DWORD sz = sizeof(status);
+    WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                        WINHTTP_HEADER_NAME_BY_INDEX, &status, &sz, WINHTTP_NO_HEADER_INDEX);
+    // The answer is one line or a small JSON object, read whatever the status.
+    // A read that fails after the status came keeps the status: the server has
+    // answered, and a refusal's connection is closed after its line.
+    std::vector<char> buf(16 * 1024);
+    for (;;) {
+        DWORD n = 0;
+        if (!WinHttpReadData(req, buf.data(), (DWORD)buf.size(), &n)) break;
+        if (n == 0) break;
+        if (!sink(buf.data(), n)) break;
     }
     WinHttpCloseHandle(req);
     WinHttpCloseHandle(conn);

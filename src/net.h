@@ -1,5 +1,6 @@
 // net.h -- sha256 and HTTP GET, the two things every download in FFB Co-op.exe
-// needs: the package update (#4) and the self-update (#5).
+// needs: the package update (#4) and the self-update (#5); and one HTTP POST,
+// the bug report's upload (#50, src/report.h).
 //
 // The network sits behind the Net interface so the update code can be tested
 // with no network: a test hands it a fake that serves bytes from memory. The
@@ -18,6 +19,7 @@
 #include <set>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace ffb {
 
@@ -59,6 +61,9 @@ bool same_sha256(const std::string& a, const std::string& b);
 // caller has seen too many bytes, or could not write them).
 using Sink = std::function<bool(const char* data, std::size_t n)>;
 
+// Request headers, (name, value), in the order they are sent.
+using Headers = std::vector<std::pair<std::string, std::string>>;
+
 class Net {
 public:
     virtual ~Net() = default;
@@ -67,6 +72,15 @@ public:
     // TLS, a read that timed out). A sink that stops the transfer does not
     // change the status; the caller knows why it stopped.
     virtual int get(const std::string& url, const Sink& sink) = 0;
+    // One POST of `body` to `url` (UTF-8) with `headers` and a Content-Length,
+    // sent once: never retried, and no redirect followed. The answer's body goes
+    // to `sink` whatever the status, so a refusal's reason reaches the caller.
+    // -> the HTTP status, or 0 for a transport failure, as get. A Net that
+    // cannot post (the tests' fakes for the update) answers 0.
+    virtual int post(const std::string& url, const Headers& headers, const std::string& body, const Sink& sink) {
+        (void)url; (void)headers; (void)body; (void)sink;
+        return 0;
+    }
 };
 
 // A GET into memory. -> the HTTP status, as Net::get.
@@ -84,6 +98,9 @@ public:
     using Log = std::function<void(const std::string& line)>;
     MirrorNet(Net& inner, Log log) : inner_(inner), log_(std::move(log)) {}
     int get(const std::string& url, const Sink& sink) override;
+    // Straight to the inner Net, once, to `url` as given: an upload is never
+    // sent twice, so there is no second name to try.
+    int post(const std::string& url, const Headers& headers, const std::string& body, const Sink& sink) override;
 
 private:
     Net&        inner_;
@@ -100,6 +117,7 @@ public:
     explicit WinHttpNet(const wchar_t* user_agent, unsigned receive_timeout_ms = 30000);
     ~WinHttpNet() override;
     int get(const std::string& url, const Sink& sink) override;
+    int post(const std::string& url, const Headers& headers, const std::string& body, const Sink& sink) override;
 
 private:
     void*    session_ = nullptr;   // HINTERNET

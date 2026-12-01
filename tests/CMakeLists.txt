@@ -56,6 +56,22 @@ target_compile_definitions(test_log_finder PRIVATE NOMINMAX)
 target_compile_options(test_log_finder PRIVATE /W3)
 add_test(NAME test_log_finder COMMAND test_log_finder)
 
+# #50: the gzip writer a report packs its files with (src/gzip.h, ported from
+# mewgenics-coop), read back by the tests' own decoder (tests/ffb_inflate.h).
+add_executable(test_gzip test_gzip.cpp)
+target_include_directories(test_gzip PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_options(test_gzip PRIVATE /W3)
+add_test(NAME test_gzip COMMAND test_gzip)
+
+# #50: a report scrubbed, packed and sent to the shared launcher upload route,
+# over a fake network that records the POST, with real files in a temporary folder.
+add_executable(test_report test_report.cpp ${CMAKE_SOURCE_DIR}/src/report.cpp ${CMAKE_SOURCE_DIR}/src/net.cpp
+    ${CMAKE_SOURCE_DIR}/src/channel.cpp)
+target_include_directories(test_report PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/third_party)
+target_compile_definitions(test_report PRIVATE NOMINMAX)
+target_compile_options(test_report PRIVATE /W3)
+add_test(NAME test_report COMMAND test_report)
+
 # Game-folder finder (#3).
 add_executable(test_finder test_finder.cpp ${CMAKE_SOURCE_DIR}/src/finder.cpp ${CMAKE_SOURCE_DIR}/src/games.cpp ${CMAKE_SOURCE_DIR}/src/plain_name.cpp)
 target_include_directories(test_finder PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/third_party)
