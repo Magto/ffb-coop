@@ -129,8 +129,12 @@ int main() {
             "Slashes: C:/Users/Martin/AppData\r\n"
             "Json: \"C:\\\\Users\\\\Martin\\\\AppData\"\r\n"
             "Host: DESKTOP-7Q2H9TB user Martin\r\n";
+        // The probe finds each name where it is planted ...
+        CHECK(contains_ci(crash, "Martin"));
+        CHECK(contains_ci(crash, "DESKTOP-7Q2H9TB"));
+        CHECK(contains_ci(crash, "Users"));
         const std::string out = scrub_log(crash, who);
-        // The planted names are gone, in every spelling.
+        // ... and the planted names are gone after the scrub, in every spelling.
         CHECK(!contains_ci(out, "Martin"));
         CHECK(!contains_ci(out, "DESKTOP-7Q2H9TB"));
         CHECK(!contains_ci(out, "Users"));
@@ -175,6 +179,12 @@ int main() {
             "Version=1\r\nEventType=APPCRASH\r\nAppPath=C:\\Users\\Martin\\Games\\Mewgenics\\Mewgenics.exe\r\n"
             "NsAppName=Mewgenics.exe\r\nComputer=DESKTOP-7Q2H9TB\r\n");
         CHECK(contains(wer, std::string("M\0a\0r\0t\0i\0n\0", 12)));   // planted, as Windows writes it
+        CHECK(contains_ci(wer, std::string("M\0a\0r\0t\0i\0n", 11)));
+        // Read as text with nothing to scrub, the names are there for the probe ...
+        const std::string plain = scrub_log(wer, PcIdentity{});
+        CHECK(contains_ci(plain, "Martin"));
+        CHECK(contains_ci(plain, "DESKTOP-7Q2H9TB"));
+        // ... and gone with this PC's names.
         const std::string out = scrub_log(wer, who);
         CHECK(!contains_ci(out, "Martin"));
         CHECK(!contains_ci(out, std::string("M\0a\0r\0t\0i\0n", 11)));
@@ -238,9 +248,11 @@ int main() {
             // The planted C:\Users\Martin is gone from the crash log and Report.wer.
             const std::string c = gunzip_all(packed[2].gz);
             CHECK(c == "Mewgenics crashed\r\nsave at <home>\\AppData\\Roaming\\Glaiel Games\\Mewgenics\r\n");
+            CHECK(contains_ci(crash, "Martin"));   // planted in the file on disk
             CHECK(!contains_ci(c, "Martin"));
             const std::string w = gunzip_all(packed[3].gz);
             CHECK(w == "EventType=APPCRASH\r\nAppPath=<home>\\Mewgenics.exe\r\n");
+            CHECK(contains_ci(scrub_log(wer, PcIdentity{}), "Martin"));   // in Report.wer on disk, read as text
             CHECK(!contains_ci(w, "Martin"));
         }
     }
