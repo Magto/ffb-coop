@@ -72,9 +72,17 @@ serves Matrix, mewgenics.coopmods.com, patreon, logs and other sites.
 
 ## Publishing
 
+The publish runs on magto-mini, from this clone or a worktree of it, and signs there (#52; Martin, Ledung question
+#1516 on magto-mini, 2026-11-30 21:44: "a — The Mac mini for both"). The private key is magto-mini's
+`~/.config/coopmods/signing.key`, which Martin puts there himself; no session copies a key. Homebrew's Python has no
+`cryptography`, so the publish runs with the venv `/Volumes/dev/venvs/ffb-coop-publish` (made with
+`python3 -m venv /Volumes/dev/venvs/ffb-coop-publish && /Volumes/dev/venvs/ffb-coop-publish/bin/pip install cryptography`).
+The exe comes from the `win11-build` VM: the plain build through `vmbook` (`BUILD_HOST` in
+`docs/agents/LEAD-CONFIG.md`), the dev exe through `tools/vm_dev_build.sh` (below, "The dev channel").
+
 ```
-python tools/publish.py --release N --dry-run   # check everything, write site/games.json, upload nothing
-python tools/publish.py --release N             # the real thing (SHIP_CMD)
+/Volumes/dev/venvs/ffb-coop-publish/bin/python tools/publish.py --release N --dry-run   # check everything, write site/games.json, upload nothing
+/Volumes/dev/venvs/ffb-coop-publish/bin/python tools/publish.py --release N             # the real thing (SHIP_CMD)
 ```
 
 Release N is v1, v2, ...: `src/ffb_version.h` must say `N.0.0` (rebuild after changing it), and games.json
@@ -116,17 +124,28 @@ in the `doc-rules` check, and `ctest` runs them as `test_publish`.
 with the one user `dev`, Caddy's `basic_auth`). The password is built into the dev exe; there is no prompt and no user
 name to type. What the dev exe does with it is `docs/SPEC.md`, "Dev channel".
 
-**Where the password lives.** Only outside every repo: on the lead machine in `~/.config/coopmods/ffb-dev-password`
-(WSL side, one line, mode 600). It never goes in a repo, issue, PR or log. The dev exe's build reads it
+**Where the password lives.** Only outside every repo: on magto-mini in `~/.config/coopmods/ffb-dev-password`
+(one line, mode 600). It never goes in a repo, issue, PR or log. The dev exe's build reads it
 (`cmake/dev_password.cmake`) from, in order: the environment variable `FFB_DEV_PASSWORD`, the file named by
 `FFB_DEV_PASSWORD_FILE`, then `~/.config/coopmods/ffb-dev-password` under `HOME` or `%USERPROFILE%`. The dev exe is
 opt-in (Martin, 2026-10-02 21:51): only a build configured with `-DFFB_BUILD_DEV=ON` makes it and reads the password,
 and with none of them that build fails ("FFB Co-op - dev.exe needs the dev channel's shared password"). The plain
-build, and the release exe, never touch it. On the old Tubal-Cain (retired 2026-11-17) the Windows build got the file from WSL with
-`cmake.exe -B build -A x64 -DFFB_BUILD_DEV=ON`, then
-`FFB_DEV_PASSWORD_FILE=$HOME/.config/coopmods/ffb-dev-password WSLENV=FFB_DEV_PASSWORD_FILE/p cmake.exe --build …`.
-Plain builds now run in the `win11-build` VM on magto-mini (#48), which gets no copy of the password; where the dev exe
-is built now is open in #52.
+build, and the release exe, never touch it.
+
+**Building the dev exe** (#52): on magto-mini, `tools/vm_dev_build.sh [--commit <sha>]` (default `HEAD`, which must be
+on origin). In one `vmbook` booking it sends the `win11-build` VM the build script with the password as ssh's standard
+input; the VM reads it into `FFB_DEV_PASSWORD` for the build step only and builds in a throwaway worktree,
+`C:\src\ffb-coop-devbuild`. The exe comes back to `build/Release/FFB Co-op - dev.exe` here, checked by sha256, for
+`tools/publish.py --dev`. Then, built or not, the VM deletes that worktree and searches for the password (as text,
+as UTF-16 and as the generated header's `\xNN` escapes) in every file written under `C:\src`, the user profile and
+`C:\Windows\Temp` since the job began, and in every file of any age in its clone `C:\src\ffb-coop` and in the
+profile's `.config`; it first proves the search finds the password in the build tree, so a clean result means
+something. Any file still holding it fails the run, and so does a VM clock more than 5 minutes off the mini's. The
+password never goes on a command line or into any output or log, and nothing but the build writes it in the VM: the
+build itself must put it into the generated header, the objects and the exe in the throwaway folder, which lives only
+for that job and is deleted before the search (deleted NTFS blocks are not overwritten). Files it cannot read (locked
+by Windows), folders it cannot list and files over 512 MB are named or counted, not searched. It ends with
+`build exit B · copy exit C · sweep exit S`, all 0 on success.
 Changing the password means a new hash on the server, then a new dev exe built and published with the new one. A dev
 exe already out there carries the old password, so it cannot fetch that update: it starts what is installed with a
 one-line warning, and its owner drops the new dev exe in by hand once.
@@ -198,8 +217,8 @@ python tools/publish.py --dev --package mewgenics <folder> --package-version 77.
 python tools/publish.py --dev --no-exe --package mewgenics <folder> --package-version 77.0.2 --optional mewcoop_ui.swf
 ```
 
-- **The exe** is `build/Release/FFB Co-op - dev.exe`, built beside `FFB Co-op.exe` by a build configured with
-  `-DFFB_BUILD_DEV=ON` and the shared password available as above (a plain build does not make it).
+- **The exe** is `build/Release/FFB Co-op - dev.exe`, which `tools/vm_dev_build.sh` puts there (above, "Building the
+  dev exe"; a plain build does not make it).
   Its version must be a dev version `N.0.D` (D at least 1): bump `FFB_DEV_BUILD` and `FFB_DEV_VERSION_STR` in
   `src/ffb_version.h` before each dev publish, or the live comparison refuses it ("bump the version"), exactly as
   for the public exe. `--release` is refused with `--dev`, and the public publish refuses a dev exe.
