@@ -54,7 +54,9 @@ encoded() {
     while [ $# -gt 0 ]; do text=${text//"@$1@"/$2}; shift 2; done
     printf '%s' "$text" | iconv -f UTF-8 -t UTF-16LE | base64 | tr -d '\n'
 }
-vm_ps() { "$vmssh" "powershell -NoProfile -NonInteractive -EncodedCommand $1"; }
+# The VM's ssh shell is PowerShell itself, which reports any failing command as exit 1; `exit $LASTEXITCODE` hands
+# the script's own code (3, 6, 7, 8, a build's) through to here.
+vm_ps() { "$vmssh" "powershell -NoProfile -NonInteractive -EncodedCommand $1; exit \$LASTEXITCODE"; }
 
 if [ -z "$booked" ]; then
     git -C "$repo" fetch -q origin || die "git fetch origin failed"

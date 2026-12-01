@@ -12,7 +12,7 @@
 #   3. Reads every file under C:\src, the user profile and C:\Windows\Temp written since @SINCE@, and every file of
 #      any age in the VM's clone C:\src\ffb-coop and in the profile's .config: any hit is exit 1.
 #      A file it cannot read (locked), a folder it cannot list and a file over 512 MB are counted and the first two
-#      named, not failed. @MACNOW@ is magto-mini's clock: a VM more than 5 minutes off it is exit 8.
+#      named, not failed. @MACNOW@ is magto-mini's clock: a VM more than 5 minutes off it is exit 8, after the build tree is gone.
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'   # no CLIXML progress records on stderr ("Preparing modules for first use")
 $since = [DateTime]::Parse('@SINCE@').ToUniversalTime()
@@ -26,12 +26,25 @@ $maxBytes = 512MB
 # The Mac's "since" means nothing if the VM's clock is far off: then files the build wrote could fall outside it.
 $drift = [Math]::Abs(([DateTime]::UtcNow - [DateTime]::Parse('@MACNOW@').ToUniversalTime()).TotalSeconds)
 Write-Output ("CLOCK the VM is {0:N0} s off magto-mini" -f $drift)
-if ($drift -gt 300) { Write-Output 'FAIL the VM clock is more than 5 minutes off magto-mini; the "since" window cannot be trusted'; exit 8 }
+$clockBad = $drift -gt 300   # recorded, not an early exit: the build tree must still go (exit 8 at the end)
+if ($clockBad) { Write-Output 'FAIL the VM clock is more than 5 minutes off magto-mini; the "since" window cannot be trusted' }
+
+# Deletes the throwaway build tree. Every path out of this script runs it first, so the password never stays on disk
+# in that tree, whatever else went wrong.
+function Remove-Tree {
+    if (Test-Path -LiteralPath $wt) {
+        git -C $clone worktree remove --force $wt 2>&1 | Write-Output
+        if (Test-Path -LiteralPath $wt) { Remove-Item -LiteralPath $wt -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    git -C $clone worktree prune 2>&1 | Write-Output
+    if (Test-Path -LiteralPath $wt) { Write-Output "FAIL could not remove $wt"; exit 7 }
+    Write-Output "REMOVED $wt"
+}
 
 # Trimmed as cmake/dev_password.cmake trims it (string(STRIP)) before the build writes it anywhere.
 $pw = [Console]::In.ReadLine()
 if ($null -ne $pw) { $pw = $pw.Trim() }
-if ([string]::IsNullOrEmpty($pw)) { Write-Output 'FAIL no dev password on standard input'; exit 3 }
+if ([string]::IsNullOrEmpty($pw)) { Write-Output 'FAIL no dev password on standard input: nothing searched'; Remove-Tree; exit 3 }
 $latin = [Text.Encoding]::GetEncoding(28591)   # one char per byte, so a byte search is a string search
 $utf8 = [Text.Encoding]::UTF8.GetBytes($pw)
 $needles = @(
@@ -75,13 +88,7 @@ $helpers = @(Get-Process -Name mspdbsrv, vctip, MSBuild -ErrorAction SilentlyCon
 $helpers | Stop-Process -Force -ErrorAction SilentlyContinue
 Write-Output ("STOPPED {0} build helper process(es) started since {1:yyyy-MM-ddTHH:mm:ssZ}" -f $helpers.Count, $since)
 
-if (Test-Path -LiteralPath $wt) {
-    git -C $clone worktree remove --force $wt 2>&1 | Write-Output
-    if (Test-Path -LiteralPath $wt) { Remove-Item -LiteralPath $wt -Recurse -Force -ErrorAction SilentlyContinue }
-}
-git -C $clone worktree prune 2>&1 | Write-Output
-if (Test-Path -LiteralPath $wt) { Write-Output "FAIL could not remove $wt"; exit 7 }
-Write-Output "REMOVED $wt"
+Remove-Tree
 
 # A folder it cannot list (access denied) lands in $listErr and is named as UNLISTED, never dropped silently.
 $listErr = @()
@@ -107,4 +114,5 @@ foreach ($h in $holders) { Write-Output "HOLDS $h" }
 foreach ($u in $script:unread) { Write-Output "UNREAD $u" }
 foreach ($u in $unlisted) { Write-Output "UNLISTED $u" }
 if ($holders.Count -gt 0) { exit 1 }
+if ($clockBad) { exit 8 }
 exit $status
