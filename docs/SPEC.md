@@ -167,6 +167,20 @@ neither as a file nor as a folder, so the walk stays under its root), each once,
 no earlier than one minute before that trace was created (none when no trace is listed); every boot log listed, its
 last `tail_kb` KiB. Only what is listed is ticked: the limit of 10 comes first. A folder that is missing or cannot be read lists nothing and is no error.
 
+**What a report sends** (#50; the #80 plan, section 3; the wire is Magto/ffbcoop-server `modules/launcher-logs`, README
+"The protocol"). Each ticked file is read (a boot log's last `tail_kb` KiB only; at most 64 MiB of one file), and this
+PC's user profile folder (with `\`, `/` or `\\` between its parts), user name and computer names are replaced by
+`<home>`, `<user>` and `<computer>`, a name only as a whole word, ASCII letters without regard to case. A file that
+starts with the UTF-16LE byte order mark, as Report.wer does, is turned into UTF-8 first. Each file is then gzipped on
+its own and named as the route takes it: its shown name with any character other than letters, digits, `.`, `_` and
+`-` made `_`, then `.gz` (`.txt.gz` when it is not a `.log` or `.txt`), at most 96 characters; a crash is
+`mewcoop_gamecrash_<name>` for Mewgenics (the route takes a Mewgenics file whose name starts `mewcoop_`) and
+`gamecrash_<name>` for any other game; a second name the same without regard to case gets `-2`. All of it goes in one
+`POST` to the block's `upload` URL with `X-Game` (the game's id), `X-Files` and, when the player wrote one, `X-Note`,
+the files back to back. Before anything is sent the launcher refuses more than 20 files, more than 30 MiB packed and
+a note over 500 characters. A `200` gives the player's code; every other answer, and no answer, gives one plain line,
+and nothing is sent again by itself: the player decides.
+
 ### The game manifest
 
 `games[].manifest` points at a per-game update manifest in the format the Mewgenics loader already
