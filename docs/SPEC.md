@@ -175,7 +175,9 @@ last `tail_kb` KiB. Only what is listed is ticked: the limit of 10 comes first. 
 **What a report sends** (#50; the #80 plan, section 3; the wire is Magto/ffbcoop-server `modules/launcher-logs`, README
 "The protocol"). Each ticked file is read (a boot log's last `tail_kb` KiB only; at most 64 MiB of one file), and this
 PC's user profile folder (with `\`, `/` or `\\` between its parts), user name and computer names are replaced by
-`<home>`, `<user>` and `<computer>`, a name only as a whole word, ASCII letters without regard to case. A file that
+`<home>`, `<user>` and `<computer>`, a name only as a whole word, ASCII letters without regard to case. The names are
+looked for in UTF-8 and also in the bytes of this PC's ANSI code page (`CP_ACP`), so a log written in either encoding
+is scrubbed; a name the code page cannot hold is skipped in that form. A file that
 starts with the UTF-16LE byte order mark, as Report.wer does, is turned into UTF-8 first. Each file is then gzipped on
 its own and named as the route takes it: its shown name with any character other than letters, digits, `.`, `_` and
 `-` made `_`, then `.gz` (`.txt.gz` when it is not a `.log` or `.txt`), at most 96 characters; a crash is

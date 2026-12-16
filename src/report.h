@@ -47,7 +47,9 @@ inline constexpr const char* kScrubComputer = "<computer>";
 // the bytes it is. The profile folder is found with `\`, `/` or `\\` between
 // its parts; a name only as a whole word (not inside a longer run of letters
 // and digits). ASCII letters match without regard to case, as Windows compares
-// names.
+// names. On Windows the names are also looked for in this PC's ANSI code
+// page's bytes (CP_ACP), so a log written in that code page is scrubbed too;
+// a name the code page cannot hold is skipped in that form.
 std::string scrub_log(const std::string& bytes, const PcIdentity& who);
 
 // The route's limits, checked before anything is sent. The route itself takes

@@ -20,6 +20,10 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 using namespace ffb;
 namespace fs = std::filesystem;
 
@@ -169,6 +173,21 @@ int main() {
         CHECK(out == "<home>\\a <user>");
     }
     {
+        // #59: the same name in Windows' ANSI code page, cp1252 on a Swedish or
+        // English PC (å is the one byte 0xE5 there); UTF-8 still goes too. Only
+        // a PC whose ANSI code page is cp1252 can hold these as its ANSI form.
+        PcIdentity mans;
+        mans.profile = "C:\\Users\\M\xC3\xA5ns";
+        mans.user = "M\xC3\xA5ns";
+        CHECK(scrub_log("C:\\Users\\M\xC3\xA5ns\\a M\xC3\xA5ns", mans) == "<home>\\a <user>");
+#ifdef _WIN32
+        if (GetACP() == 1252) {
+            const std::string cp1252 = "C:\\Users\\M\xE5ns\\a M\xE5ns";
+            CHECK(scrub_log(cp1252, mans) == "<home>\\a <user>");
+        }
+#endif
+    }
+    {
         // Nothing to look for: the bytes as they were.
         const std::string text = "C:\\Users\\Martin\\x\0y";
         CHECK(scrub_log(text, PcIdentity{}) == text);
@@ -264,6 +283,24 @@ int main() {
         // The last 33 bytes start mid-character, so 32 are read: 16 characters.
         CHECK(one.size() == 1 && gunzip_all(one[0].gz) == "\\Mewgenics.exe\r\n");
     }
+#ifdef _WIN32
+    if (GetACP() == 1252) {
+        // #59: a crash log written in the ANSI code page (cp1252) is scrubbed
+        // in what is packed, and the same names in UTF-8 still are.
+        PcIdentity mans;
+        mans.profile = "C:\\Users\\M\xC3\xA5ns";
+        mans.user = "M\xC3\xA5ns";
+        const fs::path f = root / "Mewgenics" / "logs" / "ansi_crash.txt";
+        std::string line;
+        std::vector<ReportFile> out;
+        write_file(f, "Crash: C:\\Users\\M\xE5ns\\a and M\xE5ns\r\n");
+        CHECK(pack_report("mewgenics", {candidate(f, "ansi_crash.txt", LogWhat::Crash)}, mans, &out, &line));
+        CHECK(out.size() == 1 && gunzip_all(out[0].gz) == "Crash: <home>\\a and <user>\r\n");
+        write_file(f, "Crash: C:\\Users\\M\xC3\xA5ns\\a and M\xC3\xA5ns\r\n");
+        CHECK(pack_report("mewgenics", {candidate(f, "ansi_crash.txt", LogWhat::Crash)}, mans, &out, &line));
+        CHECK(out.size() == 1 && gunzip_all(out[0].gz) == "Crash: <home>\\a and <user>\r\n");
+    }
+#endif
     {
         // Two names the same without regard to case: the second is -2.
         std::string line;

@@ -266,6 +266,27 @@ ReportAnswer refused_here(const std::string& line) {
     return a;
 }
 
+#ifdef _WIN32
+// `s` (UTF-8) in this PC's ANSI code page, or empty when that code page cannot
+// hold every character of it (#59). A log written in the ANSI code page stores
+// each non-ASCII letter as one byte, not as UTF-8's several.
+std::string ansi_form(const std::string& s) {
+    if (s.empty()) return s;
+    const int wlen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.data(), (int)s.size(), nullptr, 0);
+    if (wlen <= 0) return std::string();
+    std::wstring w((std::size_t)wlen, L'\0');
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.data(), (int)s.size(), &w[0], wlen) <= 0)
+        return std::string();
+    BOOL used_default = FALSE;
+    const int alen =
+        WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, w.data(), wlen, nullptr, 0, nullptr, &used_default);
+    if (alen <= 0 || used_default) return std::string();
+    std::string out((std::size_t)alen, '\0');
+    WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, w.data(), wlen, &out[0], alen, nullptr, &used_default);
+    return used_default ? std::string() : out;
+}
+#endif
+
 }  // namespace
 
 // --- scrub ------------------------------------------------------------------
@@ -285,6 +306,16 @@ std::string scrub_log(const std::string& bytes, const PcIdentity& who) {
     }
     needles.push_back({who.user, kScrubUser});
     for (const std::string& name : who.computer) needles.push_back({name, kScrubComputer});
+#ifdef _WIN32
+    // A log written in the Windows ANSI code page holds the same names as
+    // different bytes; look for those too. A name the code page cannot hold is
+    // skipped in that form. A form equal to the UTF-8 one is already there.
+    const std::size_t utf8_needles = needles.size();
+    for (std::size_t k = 0; k < utf8_needles; ++k) {
+        const std::string ansi = ansi_form(needles[k].text);
+        if (!ansi.empty() && ansi != needles[k].text) needles.push_back({ansi, needles[k].token});
+    }
+#endif
     return scrub_text(text, needles);
 }
 
