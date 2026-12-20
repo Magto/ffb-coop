@@ -1,5 +1,5 @@
 // channel.h -- which ffbcoop.com channel this exe reads, and where it installs
-// (#26, docs/SPEC.md "Dev channel"), and the server's two names (#35).
+// (#26, docs/SPEC.md "Dev channel"), and the server's name and its mirror (#35, #64).
 //
 // One source, two exes. `FFB Co-op.exe` is the public channel. `FFB Co-op -
 // dev.exe` is the same code built with FFB_DEV_CHANNEL defined (the
@@ -48,30 +48,61 @@ const Channel& dev_channel();
 // defined, public_channel() otherwise.
 const Channel& this_channel();
 
-// --- the server's two names (#35, docs/SPEC.md "Server") --------------------
+// --- ffbcoop.com, then its mirror dl.ffbcoop.com (#35, #64; docs/SPEC.md "Server") --
 //
-// One server answers to both names with the same files: ffbcoop.com and
-// coopmods.com, www. and mewgenics. under each. Some players' ISPs block the
-// name coopmods.com, so every fetch tries the ffbcoop.com form first and the
-// coopmods.com form only when ffbcoop.com does not answer at all. One rule,
-// first_answer() below, used by both downloaders: MirrorNet (src/net.h) and the
-// self-update (src/selfupdate_win.cpp). An HTTP status -- a 404 or a 401
-// included -- is the server's answer and is never retried.
+// Every download comes from ffbcoop.com. A URL on the old name, coopmods.com
+// (www. and mewgenics. under it too), is fetched at its ffbcoop.com form: the
+// dev games.json still names coopmods.com/dev/ (docs/SPEC.md "Dev channel"),
+// and the server answers both names with the same files. coopmods.com itself
+// is never asked any more (#64).
+//
+// When ffbcoop.com stalls on a file -- no data for kStallMs, before the first
+// byte or mid-transfer -- or does not answer at all, that one file is fetched
+// again from the download mirror, dl.ffbcoop.com (Magto/ffbcoop-server
+// modules/download-mirror), which serves a byte-identical, sha256-checked copy
+// of the public download sets under one folder per host. Only those sets have
+// a mirror form: never the dev channel, never anything the mirror does not
+// serve. An HTTP status -- a 404 or a 401 included -- is the server's answer
+// and is never retried. One rule, first_answer() below, used by both
+// downloaders: MirrorNet (src/net.h) and the self-update (src/selfupdate_win.cpp).
+
+// The download mirror's host.
+inline constexpr char kMirrorHost[] = "dl.ffbcoop.com";
+
+// How long a download may send nothing before it counts as stalled: before the
+// first byte or between two reads (Martin, #64: "No data for 15 s at any point
+// of a file").
+inline constexpr unsigned kStallMs = 15000;
 
 // The host of an https URL, lowercased; "" when it is not https or carries a
 // port or a user name.
 std::string url_host(const std::string& url);
 
-// The URLs to try for `url`, in order: its ffbcoop.com form, then its
-// coopmods.com form, for a URL on either name (coopmods.com, www.coopmods.com,
-// mewgenics.coopmods.com and their ffbcoop.com twins); {url} for anything else.
+// `url` on ffbcoop.com: a URL on coopmods.com, www.coopmods.com or
+// mewgenics.coopmods.com becomes the same path on ffbcoop.com, www.ffbcoop.com or
+// mewgenics.ffbcoop.com; anything else is returned as given.
+std::string ffbcoop_url(const std::string& url);
+
+// The same file on the mirror, or "" when the mirror does not serve it. The
+// mirror's folders are the ones its Caddyfile serves:
+//   https://ffbcoop.com/games.json, /games.json.sig, /launcher/<file>
+//       -> https://dl.ffbcoop.com/ffbcoop/<the same path>
+//   https://mewgenics.ffbcoop.com/update/<file>
+//       -> https://dl.ffbcoop.com/mewgenics/update/<file>
+// Taken from ffbcoop_url(url), so the coopmods.com forms map the same way.
+// Nothing under https://ffbcoop.com/dev/ has one.
+std::string mirror_url(const std::string& url);
+
+// The URLs to try for `url`, in order: ffbcoop_url(url), then mirror_url(url)
+// when there is one.
 std::vector<std::string> mirror_urls(const std::string& url);
 
-// Tries mirror_urls(url) in order until one answers. `attempt` fetches one URL
-// and returns true when the server sent a response of any kind (any status, or
-// the first byte); then nothing more is tried. `on_skip(host, next_host)` is
-// called for each name that did not answer, before the next is tried.
-// -> the URL that answered, or "" when none did.
+// Tries mirror_urls(url) in order until one serves. `attempt` fetches one URL
+// and returns true when that is the end of it: the file came, or the server
+// answered with a status; false when the host stalled or did not answer, so the
+// next URL is tried. `on_skip(host, next_host)` is called for each URL that
+// returned false, before the next is tried.
+// -> the URL whose attempt returned true, or "" when none did.
 std::string first_answer(const std::string& url,
                          const std::function<bool(const std::string& url)>& attempt,
                          const std::function<void(const std::string& host, const std::string& next)>& on_skip);
@@ -90,8 +121,8 @@ inline constexpr char kDevLoginUser[] = "dev";
 std::string base64(const std::string& bytes);
 
 // The header line to send with a GET of `url`: "Authorization: Basic <...>" when
-// the channel has a login prefix, `url` -- or its ffbcoop.com form, so the
-// coopmods.com fallback carries it too -- starts with it, and `login` is a
+// the channel has a login prefix, ffbcoop_url(url) -- so a coopmods.com/dev/ URL
+// from the dev games.json carries it too -- starts with it, and `login` is a
 // "user:password" with a non-empty user; "" otherwise. Only an https prefix is
 // ever set, so a login never travels in the clear.
 std::string login_header(const Channel& ch, const std::string& login, const std::string& url);

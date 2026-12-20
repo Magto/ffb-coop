@@ -31,11 +31,12 @@ set_tests_properties(ffb_coop_version_line PROPERTIES
 add_test(NAME ffb_coop_offline_not_installed COMMAND ffb_coop)
 set_tests_properties(ffb_coop_offline_not_installed PROPERTIES
     PASS_REGULAR_EXPRESSION "Could not reach ffbcoop.com, and FFB Co-op is not installed in ")
-# ffb_coop_offline_tries_coopmods: the same run, and the exe's network is the
-# ffbcoop.com-first one (#35): ffbcoop.com does not answer, so coopmods.com is tried.
-add_test(NAME ffb_coop_offline_tries_coopmods COMMAND ffb_coop)
-set_tests_properties(ffb_coop_offline_tries_coopmods PROPERTIES
-    PASS_REGULAR_EXPRESSION "\\[!\\] ffbcoop\\.com did not answer -- trying coopmods\\.com")
+# ffb_coop_offline_tries_mirror: the same run, and the exe's network is the
+# ffbcoop.com-then-mirror one (#64): ffbcoop.com does not answer, so the mirror
+# dl.ffbcoop.com is tried for games.json.
+add_test(NAME ffb_coop_offline_tries_mirror COMMAND ffb_coop)
+set_tests_properties(ffb_coop_offline_tries_mirror PROPERTIES
+    PASS_REGULAR_EXPRESSION "\\[!\\] ffbcoop\\.com stalled on games\\.json -- fetching it from dl\\.ffbcoop\\.com")
 # ffb_coop_report_not_set_up: `FFB Co-op.exe --report` in build\Release, where no
 # start has kept a games.json (#51): the screen says so and exits 1, with no
 # network asked (FFB_COOP_OFFLINE=1 besides) and no key wait under ctest's pipes.
@@ -44,7 +45,7 @@ set_tests_properties(ffb_coop_report_not_set_up PROPERTIES
     PASS_REGULAR_EXPRESSION "Report a bug needs FFB Co-op set up in .* first\\.")
 # Every test that runs the exe: never the live server, and never a hang.
 set_tests_properties(ffb_coop_exits_0 ffb_coop_version_line ffb_coop_offline_not_installed
-    ffb_coop_offline_tries_coopmods ffb_coop_report_not_set_up PROPERTIES ENVIRONMENT "FFB_COOP_OFFLINE=1" TIMEOUT 30)
+    ffb_coop_offline_tries_mirror ffb_coop_report_not_set_up PROPERTIES ENVIRONMENT "FFB_COOP_OFFLINE=1" TIMEOUT 30)
 
 # games.json parser and the network file-name rule (#3). third_party/json.hpp is
 # nlohmann/json 3.12.0, the copy mewgenics-coop's loader uses.
@@ -132,18 +133,29 @@ target_compile_options(test_child_env PRIVATE /W3)
 add_test(NAME test_child_env COMMAND test_child_env)
 
 # #26: the dev channel -- the channel table, the base64 and the rule that sends the
-# dev credential to ffbcoop.com/dev/ (and its coopmods.com twin) and nowhere else.
+# dev credential to ffbcoop.com/dev/ (and a coopmods.com/dev/ URL fetched there) and nowhere else.
 add_executable(test_channel test_channel.cpp ${CMAKE_SOURCE_DIR}/src/channel.cpp)
 target_include_directories(test_channel PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_compile_options(test_channel PRIVATE /W3)
 add_test(NAME test_channel COMMAND test_channel)
 
-# #35: ffbcoop.com first, coopmods.com when it does not answer -- the host order,
-# the fallback and the dev login on both names, over a fake inner network.
+# #64: ffbcoop.com first, the mirror dl.ffbcoop.com when it stalls -- which URLs
+# have a mirror form, the fallback before the first byte and halfway, the dev
+# channel kept off the mirror, coopmods.com never asked, over a fake inner network.
 add_executable(test_mirror test_mirror.cpp ${CMAKE_SOURCE_DIR}/src/net.cpp ${CMAKE_SOURCE_DIR}/src/channel.cpp)
 target_include_directories(test_mirror PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_compile_options(test_mirror PRIVATE /W3)
 add_test(NAME test_mirror COMMAND test_mirror)
+
+# #64: the real WinHttpNet against a server on 127.0.0.1 that stops sending: no
+# data for 15 s, before the first byte or mid-transfer, is status 0; a transfer
+# that keeps moving is not cut. About a minute.
+add_executable(test_winhttp_stall test_winhttp_stall.cpp ${CMAKE_SOURCE_DIR}/src/net.cpp ${CMAKE_SOURCE_DIR}/src/channel.cpp)
+target_include_directories(test_winhttp_stall PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_compile_options(test_winhttp_stall PRIVATE /W3)
+target_link_libraries(test_winhttp_stall PRIVATE winhttp ws2_32)
+add_test(NAME test_winhttp_stall COMMAND test_winhttp_stall)
+set_tests_properties(test_winhttp_stall PROPERTIES TIMEOUT 120)
 
 # #26: ffb_version.h built with the dev switch, as the ffb_coop_dev target builds it.
 add_executable(test_version_dev test_version_dev.cpp ${CMAKE_SOURCE_DIR}/src/channel.cpp)

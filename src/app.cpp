@@ -1,7 +1,7 @@
 // app.cpp -- see app.h. The order is docs/SPEC.md "The flow":
 //
-//   1. games.json from ffbcoop.com (coopmods.com when that name does not
-//      answer, #35), and games.json.sig beside it (#21).
+//   1. games.json from ffbcoop.com (dl.ffbcoop.com, the mirror, when that
+//      stalls, #64), and games.json.sig beside it (#21).
 //      Unreachable (a 404 included), unsigned, badly signed or invalid: the
 //      offline start, from the games.json kept in FFB Co-op\. A file that is not
 //      signed by a trusted key is never parsed, so it can never self-update.

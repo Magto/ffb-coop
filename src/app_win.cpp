@@ -74,7 +74,7 @@ public:
               std::fflush(stdout);
           }) {}
 
-    // ffbcoop.com first, coopmods.com when it does not answer (#35, src/net.h).
+    // ffbcoop.com first, the mirror dl.ffbcoop.com when it stalls (#64, src/net.h).
     Net& net() override { return mirror_; }
     SelfUpdateIo& self_update_io() override { return windows_self_update_io(); }
 

@@ -25,8 +25,8 @@ soon. One download, `FFB Co-op.exe`, works out which game it sits next to and fe
 
 The same exe serves every game. There is no Steam lookup and no game menu: the folder decides.
 
-1. **Fetch `https://ffbcoop.com/games.json`** — once per start (coopmods.com when ffbcoop.com does not
-   answer, [Two names](#two-names), #35). It carries both the launcher's own
+1. **Fetch `https://ffbcoop.com/games.json`** — once per start (from the mirror `dl.ffbcoop.com` when
+   ffbcoop.com stalls, [Two names](#two-names), #64). It carries both the launcher's own
    update block and the list of games. Its signature, `games.json.sig`, is fetched beside it and
    checked before a byte of games.json is read ([Signatures](#signatures), #21); a missing or wrong
    signature is handled like an invalid file, so there is no self-update. So is a signed games.json that
@@ -70,7 +70,8 @@ argument beside it, `--report` is passed on to the package launcher like the res
 ## games.json
 
 Served at `https://ffbcoop.com/games.json`, UTF-8 JSON, without the site cookie (and at
-`https://coopmods.com/games.json`, the same file: [Two names](#two-names)).
+`https://coopmods.com/games.json`, the same file, and copied to the mirror
+`https://dl.ffbcoop.com/ffbcoop/games.json`: [Two names](#two-names)).
 
 ### Example
 
@@ -424,13 +425,14 @@ self-update and the package update are the same code.
 The dev games.json names its launcher and manifests on `coopmods.com/dev/`, not ffbcoop.com (#35, Martin 2026-10-24
 16:40: "We need the 2.0.1 mod launcher to be able to self update"): a dev exe up to 2.0.1 sends the dev password only
 to `https://coopmods.com/dev/`, and got HTTP 401 on the ffbcoop.com URL. A dev exe from 2.0.2 on fetches the
-ffbcoop.com twin first, with the password, so both read the same file.
+ffbcoop.com form first, with the password, so both read the same file; from #64 on it fetches only the ffbcoop.com
+form.
 
 | | `FFB Co-op.exe` | `FFB Co-op - dev.exe` |
 |---|---|---|
 | games.json | `https://ffbcoop.com/games.json` | `https://ffbcoop.com/dev/games.json` |
-| Its own update | `https://ffbcoop.com/launcher/FFB%20Co-op.exe` | `https://coopmods.com/dev/launcher/FFB%20Co-op%20-%20dev.exe`, tried on ffbcoop.com first |
-| A game's manifest | whatever games.json names (Mewgenics: `https://mewgenics.ffbcoop.com/update/manifest.json`) | whatever the dev games.json names (Mewgenics: `https://coopmods.com/dev/mewgenics/manifest.json`, tried on ffbcoop.com first) |
+| Its own update | `https://ffbcoop.com/launcher/FFB%20Co-op.exe` | `https://coopmods.com/dev/launcher/FFB%20Co-op%20-%20dev.exe`, fetched on ffbcoop.com |
+| A game's manifest | whatever games.json names (Mewgenics: `https://mewgenics.ffbcoop.com/update/manifest.json`) | whatever the dev games.json names (Mewgenics: `https://coopmods.com/dev/mewgenics/manifest.json`, fetched on ffbcoop.com) |
 | Package folder | `<game folder>\FFB Co-op\` | `<game folder>\FFB Co-op dev\` |
 | Password | none | the shared dev password, below |
 | Version | `N.0.0` (vN) | `N.0.D`: dev build D, D at least 1 (`FFB_DEV_BUILD`) |
@@ -443,7 +445,7 @@ game folder, beside `FFB Co-op\`, as the issue's first Done bullet puts it. The 
 `FFB Co-op dev\` (the package and the kept games.json and manifest.json) and its own
 `FFB Co-op - dev.exe.new` / `FFB Co-op - dev.old.exe` during a self-update. It never reads or writes `FFB Co-op\`:
 offline with only the public package installed it says it is not installed rather than start the public one. The
-public exe never fetches a URL under `https://ffbcoop.com/dev/` (or its coopmods.com twin) and never reads `FFB Co-op dev\`;
+public exe never fetches a URL under `https://ffbcoop.com/dev/` (or `https://coopmods.com/dev/`) and never reads `FFB Co-op dev\`;
 `tools/publish.py` refuses a public games.json that points under `/dev/`.
 
 ### The same rules
@@ -642,16 +644,27 @@ that". The one server answers to both names with the same files, the same `/dev/
 `ffbcoop.com`, `www.ffbcoop.com` and `mewgenics.ffbcoop.com` beside `coopmods.com`, `www.coopmods.com` and
 `mewgenics.coopmods.com`. coopmods.com keeps serving, because launchers 1.0.0 and older read it.
 
-- **Every fetch tries ffbcoop.com first.** A URL on either name -- in the code, in games.json or in a manifest -- is
-  fetched from its ffbcoop.com form first, then from its coopmods.com form. A URL on any other host is fetched as it
-  is. games.json and manifests may name either; both are accepted.
-- **coopmods.com only when ffbcoop.com does not answer at all**: no connection, no name, no TLS, before the first
-  byte. Any HTTP status (a 404, a 401) is the server's answer and is not retried, and a transfer that breaks after
-  its first byte is not either, so no file is ever delivered twice. A name that did not answer is not asked again for
-  the rest of that start, so a dropped connection costs its timeout once, not once per file.
-- **The console says which host answered**: `[*] reached ffbcoop.com` each time the host that serves a file changes,
-  and `[!] ffbcoop.com did not answer -- trying coopmods.com` the first time a name does not answer. The self-update says
-  `self-update: downloaded from <host>`.
+- **Every fetch goes to ffbcoop.com.** A URL on either name -- in the code, in games.json or in a manifest -- is
+  fetched from its ffbcoop.com form. coopmods.com itself is no longer asked (#64: Martin, 2026-12-20 20:50, Ledung
+  question #2886, "Drop it: ffbcoop.com, then dl.ffbcoop.com"); the dev games.json still names `coopmods.com/dev/`,
+  and those URLs are fetched at `ffbcoop.com/dev/`. A URL on any other host is fetched as it is.
+- **The download mirror, `dl.ffbcoop.com`** (#64, option C of the Russian-download design; the mirror itself is
+  Magto/ffbcoop-server `modules/download-mirror`). When ffbcoop.com stalls on a file -- **no data for 15 s at any
+  point of it, before the first byte or mid-transfer** -- or does not answer at all, that one file is fetched again,
+  from its start, from the mirror. The mirror serves a byte-identical copy of the public download sets, one folder
+  per host: `https://ffbcoop.com/games.json`, its `.sig` and `/launcher/<file>` at `https://dl.ffbcoop.com/ffbcoop/…`,
+  and `https://mewgenics.ffbcoop.com/update/<file>` at `https://dl.ffbcoop.com/mewgenics/update/<file>`. Nothing is
+  re-signed: the `.sig`, sha256, size and `signed_as` checks run on the mirror's bytes exactly as on ffbcoop.com's.
+  Automatic, with no setting (Martin, #2886: "Automatic, no setting").
+- **Never to the mirror:** the dev channel (anything under `https://ffbcoop.com/dev/`), any URL the mirror does not
+  serve, and any HTTP status: a 404 or a 401 is the server's answer and is not retried. A file that stalled halfway
+  is started again only by a receiver that throws away what it had (the package's `.new`, the self-update's
+  download, games.json and the manifests in memory), so no byte is ever counted twice. A host that stalled is not
+  asked again for the rest of that start while the mirror serves the file, so a throttled line costs its 15 s once.
+- **The console names the host each file came from**: `[*] games.json from ffbcoop.com`, `[*] mewcoop.dll from
+  dl.ffbcoop.com`, one line per file, with `(HTTP <status>)` after it when that was not 200; and `[!] ffbcoop.com
+  stalled on games.json -- fetching it from dl.ffbcoop.com` when a host stalls. The self-update says `self-update:
+  downloaded from <host>`, and `self-update: ffbcoop.com stalled -- fetching the exe from dl.ffbcoop.com`.
 - **Error screens name ffbcoop.com.**
 - `tools/publish.py` writes and checks ffbcoop.com URLs, and site/games.json.in names the Mewgenics manifest on
   `mewgenics.ffbcoop.com`.

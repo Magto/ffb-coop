@@ -35,11 +35,24 @@ bool starts_with(const std::string& s, const char* prefix) {
 
 const char kHttps[] = "https://";
 
-// The names the one server answers to, as {ffbcoop.com, coopmods.com} pairs.
-const char* const kTwins[][2] = {
-    {"ffbcoop.com", "coopmods.com"},
-    {"www.ffbcoop.com", "www.coopmods.com"},
-    {"mewgenics.ffbcoop.com", "mewgenics.coopmods.com"},
+// The old name and the name every download now uses (#35, #64): the same
+// server, the same files.
+const char* const kOldNames[][2] = {
+    {"coopmods.com", "ffbcoop.com"},
+    {"www.coopmods.com", "www.ffbcoop.com"},
+    {"mewgenics.coopmods.com", "mewgenics.ffbcoop.com"},
+};
+
+// What the mirror serves, as its Caddyfile's known paths: a URL that starts
+// with `from` (an exact file when it does not end in '/') is served at `to`
+// followed by the same rest (Magto/ffbcoop-server
+// modules/download-mirror/box/Caddyfile and box/sets.json).
+struct MirrorPath { const char* from; const char* to; };
+const MirrorPath kMirrorPaths[] = {
+    {"https://ffbcoop.com/games.json", "https://dl.ffbcoop.com/ffbcoop/games.json"},
+    {"https://ffbcoop.com/games.json.sig", "https://dl.ffbcoop.com/ffbcoop/games.json.sig"},
+    {"https://ffbcoop.com/launcher/", "https://dl.ffbcoop.com/ffbcoop/launcher/"},
+    {"https://mewgenics.ffbcoop.com/update/", "https://dl.ffbcoop.com/mewgenics/update/"},
 };
 
 }  // namespace
@@ -67,15 +80,35 @@ std::string url_host(const std::string& url) {
     return host;
 }
 
-std::vector<std::string> mirror_urls(const std::string& url) {
+std::string ffbcoop_url(const std::string& url) {
     const std::string host = url_host(url);
     if (!host.empty())
-        for (const auto& twin : kTwins)
-            if (host == twin[0] || host == twin[1]) {
-                const std::string rest = url.substr(sizeof(kHttps) - 1 + host.size());
-                return {kHttps + std::string(twin[0]) + rest, kHttps + std::string(twin[1]) + rest};
-            }
-    return {url};
+        for (const auto& name : kOldNames)
+            if (host == name[0]) return kHttps + std::string(name[1]) + url.substr(sizeof(kHttps) - 1 + host.size());
+    return url;
+}
+
+std::string mirror_url(const std::string& url) {
+    std::string u = ffbcoop_url(url);
+    const std::string host = url_host(u);
+    if (host.empty()) return std::string();
+    // The scheme and host lowercased, as the table writes them; the path as given.
+    u = kHttps + host + u.substr(sizeof(kHttps) - 1 + host.size());
+    const std::string path = u.substr(0, u.find_first_of("?#"));
+    for (const auto& m : kMirrorPaths) {
+        const std::string from(m.from);
+        const bool folder = from.back() == '/';
+        if (folder ? path.size() > from.size() && starts_with(path, m.from) : path == from)
+            return m.to + u.substr(from.size());
+    }
+    return std::string();
+}
+
+std::vector<std::string> mirror_urls(const std::string& url) {
+    std::vector<std::string> urls{ffbcoop_url(url)};
+    const std::string mirror = mirror_url(url);
+    if (!mirror.empty()) urls.push_back(mirror);
+    return urls;
 }
 
 std::string first_answer(const std::string& url,
@@ -115,7 +148,7 @@ std::string base64(const std::string& bytes) {
 
 std::string login_header(const Channel& ch, const std::string& login, const std::string& url) {
     if (!ch.login_prefix || !starts_with(ch.login_prefix, "https://")) return std::string();
-    if (!starts_with(mirror_urls(url).front(), ch.login_prefix)) return std::string();
+    if (!starts_with(ffbcoop_url(url), ch.login_prefix)) return std::string();
     const std::size_t colon = login.find(':');
     if (colon == std::string::npos || colon == 0) return std::string();
     return "Authorization: Basic " + base64(login);
