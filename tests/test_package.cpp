@@ -146,6 +146,29 @@ std::map<std::string, std::string> snapshot(const fs::path& dir) {
     return m;
 }
 
+// #64: answers by full URL, on any host, for the package update through MirrorNet.
+// A status 0 with a body sends that much and then fails, as a transfer that
+// stalls halfway does; a status 0 without one stalls before the first byte.
+struct HostNet : ffb::Net {
+    std::map<std::string, std::pair<int, std::string>> pages;
+    std::vector<std::string> asked;
+    int get(const std::string& url, const ffb::Sink& sink) override {
+        asked.push_back(url);
+        const auto it = pages.find(url);
+        if (it == pages.end()) return 404;
+        const std::string& b = it->second.second;
+        if (!b.empty() && (it->second.first == 200 || it->second.first == 0)) {
+            const std::size_t half = b.size() / 2;
+            if (sink(b.data(), half)) sink(b.data() + half, b.size() - half);
+        }
+        return it->second.first;
+    }
+    bool was_asked(const std::string& url) const {
+        for (const auto& a : asked) if (a == url) return true;
+        return false;
+    }
+};
+
 }  // namespace
 
 int main() {
@@ -548,6 +571,83 @@ int main() {
         net2.pages[kSigUrl] = {200, by_game_key(text)};
         CHECK(ffb::update_package(own.dir(), kManifestUrl, "other", "mewcoop_loader.exe", net2, nullptr,
                                   ffb_test::game_keys()).outcome == ffb::PackageOutcome::Current);
+    }
+
+    std::puts("#64: mewgenics.ffbcoop.com stalls halfway through a file: that file comes whole from dl.ffbcoop.com");
+    {
+        const std::string up = "https://mewgenics.ffbcoop.com/update/";
+        const std::string dl = "https://dl.ffbcoop.com/mewgenics/update/";
+        const std::string text = manifest_for({kLoader, kDll, kSwf});   // says "mewgenics manifest"
+        auto origin = [&] {
+            HostNet n;
+            n.pages[up + "manifest.json"]     = {200, text};
+            n.pages[up + "manifest.json.sig"] = {200, ffb_test::sign(text)};
+            n.pages[up + kLoader.name]        = {200, kLoader.content};
+            n.pages[up + kDll.name]           = {0, kDll.content.substr(0, 1200)};   // stalls after 1200 bytes
+            n.pages[up + kSwf.name]           = {200, kSwf.content};
+            n.pages[dl + kDll.name]           = {200, kDll.content};
+            n.pages[dl + kSwf.name]           = {200, kSwf.content};
+            return n;
+        };
+        Sandbox sb("mirror-mid");
+        HostNet inner = origin();
+        std::vector<std::string> lines;
+        ffb::MirrorNet net(inner, [&](const std::string& l) { lines.push_back(l); });
+        const ffb::PackageResult r =
+            ffb::update_package(sb.dir(), up + "manifest.json", kGame, "mewcoop_loader.exe", net, nullptr, ffb_test::test_keys());
+        CHECK(r.outcome == ffb::PackageOutcome::Current);
+        CHECK(r.updated.size() == 3);
+        CHECK(read_file(sb.pkg / kLoader.name) == kLoader.content);
+        CHECK(read_file(sb.pkg / kDll.name) == kDll.content);   // the mirror's bytes only, not 1200 of them twice
+        CHECK(read_file(sb.pkg / kSwf.name) == kSwf.content);
+        CHECK(no_staged_files(sb.pkg));
+        CHECK(inner.was_asked(up + kDll.name) && inner.was_asked(dl + kDll.name));
+        // mewgenics.ffbcoop.com stalled once: the next file goes to the mirror directly
+        CHECK(!inner.was_asked(up + kSwf.name) && inner.was_asked(dl + kSwf.name));
+        CHECK(lines == std::vector<std::string>({"[*] manifest.json from mewgenics.ffbcoop.com",
+                                                 "[*] manifest.json.sig from mewgenics.ffbcoop.com",
+                                                 "[*] mewcoop_loader.exe from mewgenics.ffbcoop.com",
+                                                 "[!] mewgenics.ffbcoop.com stalled on mewcoop.dll -- fetching it from dl.ffbcoop.com",
+                                                 "[*] mewcoop.dll from dl.ffbcoop.com",
+                                                 "[*] mewcoop_ui.swf from dl.ffbcoop.com"}));
+
+        std::puts("  the manifest and its .sig from the mirror pass the same signature and signed_as checks");
+        Sandbox sb2("mirror-manifest");
+        HostNet inner2 = origin();
+        inner2.pages[up + "manifest.json"]     = {0, ""};
+        inner2.pages[dl + "manifest.json"]     = {200, text};
+        inner2.pages[dl + "manifest.json.sig"] = {200, ffb_test::sign(text)};
+        inner2.pages[dl + kLoader.name]        = {200, kLoader.content};
+        ffb::MirrorNet net2(inner2, nullptr);
+        CHECK(ffb::update_package(sb2.dir(), up + "manifest.json", kGame, "mewcoop_loader.exe", net2, nullptr,
+                                  ffb_test::test_keys()).outcome == ffb::PackageOutcome::Current);
+        CHECK(inner2.was_asked(dl + "manifest.json.sig"));
+        CHECK(read_file(sb2.pkg / kDll.name) == kDll.content);
+
+        std::puts("  a mirror file that does not match the manifest's sha256 is refused: nothing replaced");
+        Sandbox sb3("mirror-forged");
+        fs::create_directories(sb3.pkg);
+        write_file(sb3.pkg / kDll.name, "dll v75");
+        const auto before = snapshot(sb3.root);
+        HostNet inner3 = origin();
+        inner3.pages[dl + kDll.name] = {200, std::string(3000, 'x') + "dll v76"};   // same size, other bytes
+        ffb::MirrorNet net3(inner3, nullptr);
+        const ffb::PackageResult r3 =
+            ffb::update_package(sb3.dir(), up + "manifest.json", kGame, "mewcoop_loader.exe", net3, nullptr, ffb_test::test_keys());
+        CHECK(r3.outcome == ffb::PackageOutcome::Failed);
+        CHECK(r3.reason == "mewcoop.dll does not match its sha256 -- nothing was replaced");
+        CHECK(snapshot(sb3.root) == before);
+
+        std::puts("  a mirror manifest whose .sig does not match is refused: nothing downloaded");
+        Sandbox sb4("mirror-unsigned");
+        HostNet inner4 = origin();
+        inner4.pages[up + "manifest.json"]     = {0, ""};
+        inner4.pages[dl + "manifest.json"]     = {200, text};
+        inner4.pages[dl + "manifest.json.sig"] = {200, ffb_test::sign(text + " ")};
+        ffb::MirrorNet net4(inner4, nullptr);
+        CHECK(ffb::update_package(sb4.dir(), up + "manifest.json", kGame, "mewcoop_loader.exe", net4, nullptr,
+                                  ffb_test::test_keys()).outcome == ffb::PackageOutcome::Unsigned);
+        CHECK(!inner4.was_asked(dl + kDll.name) && !inner4.was_asked(up + kLoader.name));
     }
 
     return ffb_test_result();

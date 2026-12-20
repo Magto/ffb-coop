@@ -61,6 +61,11 @@ bool same_sha256(const std::string& a, const std::string& b);
 // caller has seen too many bytes, or could not write them).
 using Sink = std::function<bool(const char* data, std::size_t n)>;
 
+// Called before a body is delivered again from its start, from another host:
+// the receiver forgets every byte it was given so far. Return false when it
+// cannot; then nothing more is tried.
+using Restart = std::function<bool()>;
+
 // Request headers, (name, value), in the order they are sent.
 using Headers = std::vector<std::pair<std::string, std::string>>;
 
@@ -72,6 +77,13 @@ public:
     // TLS, a read that timed out). A sink that stops the transfer does not
     // change the status; the caller knows why it stopped.
     virtual int get(const std::string& url, const Sink& sink) = 0;
+    // get(), for a receiver that can start over: a Net that tries another host
+    // after a transfer broke halfway (MirrorNet) calls `restart` first, then
+    // delivers the whole body again. Any other Net is get() and never calls it.
+    virtual int get_restartable(const std::string& url, const Sink& sink, const Restart& restart) {
+        (void)restart;
+        return get(url, sink);
+    }
     // One POST of `body` to `url` (UTF-8) with `headers` and a Content-Length,
     // sent once: never retried, and no redirect followed. The answer's body goes
     // to `sink` whatever the status, so a refusal's reason reaches the caller.
@@ -83,35 +95,43 @@ public:
     }
 };
 
-// A GET into memory. -> the HTTP status, as Net::get.
+// A GET into memory, restartable (the body is cleared). -> the HTTP status, as Net::get.
 int get_body(Net& net, const std::string& url, std::string* body);
 
-// --- ffbcoop.com first, coopmods.com second (#35, src/channel.h) -------------
+// --- ffbcoop.com, then dl.ffbcoop.com (#35, #64, src/channel.h) ---------------
 
-// A Net that fetches every URL through first_answer(): the next name only after
-// a transport failure (status 0) before the first byte, so no body is ever
-// delivered twice. A name that did not answer is skipped for the rest of this
-// start. `log` gets one line each time the host that serves a file changes
-// ("[*] reached ffbcoop.com"), and one the first time a name does not answer.
+// A Net that fetches every URL through first_answer(): its ffbcoop.com form,
+// then -- after a transport failure (status 0: a stall of kStallMs, no answer,
+// before the first byte or mid-transfer) -- the same file on the mirror, when
+// the mirror serves it. A body that broke halfway is fetched again only through
+// get_restartable(), after the receiver's restart; through get() it is not, so
+// no receiver is ever given a body twice without knowing. A host that stalled
+// is not asked again for the rest of this start while the mirror serves the
+// file. `log` gets one line per file naming the host it came from
+// ("[*] games.json from ffbcoop.com"), and one each time a host stalls
+// ("[!] ffbcoop.com stalled on games.json -- fetching it from dl.ffbcoop.com").
 class MirrorNet : public Net {
 public:
     using Log = std::function<void(const std::string& line)>;
     MirrorNet(Net& inner, Log log) : inner_(inner), log_(std::move(log)) {}
     int get(const std::string& url, const Sink& sink) override;
+    int get_restartable(const std::string& url, const Sink& sink, const Restart& restart) override;
     // Straight to the inner Net, once, to `url` as given: an upload is never
-    // sent twice, so there is no second name to try.
+    // sent twice, so there is no second host to try.
     int post(const std::string& url, const Headers& headers, const std::string& body, const Sink& sink) override;
 
 private:
+    int fetch(const std::string& url, const Sink& sink, const Restart* restart);
     Net&        inner_;
     Log         log_;
-    std::string last_host_;   // the host that served the last file
-    std::set<std::string> silent_;   // hosts that did not answer this start
+    std::set<std::string> stalled_;   // hosts that stalled or did not answer this start
 };
 
 #ifdef _WIN32
-// WinHTTP, the system proxy, https and http. `receive_timeout_ms` bounds each
-// read, not the whole transfer, so a 45 MB file on a slow line still finishes.
+// WinHTTP, the system proxy, https and http. A GET's wait for the answer and
+// each of its reads may take kStallMs (src/channel.h), not the whole transfer,
+// so a 45 MB file on a slow line still finishes and a stalled one fails as
+// status 0. `receive_timeout_ms` bounds a POST's sends and reads the same way.
 class WinHttpNet : public Net {
 public:
     explicit WinHttpNet(const wchar_t* user_agent, unsigned receive_timeout_ms = 30000);

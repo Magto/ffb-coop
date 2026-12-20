@@ -26,9 +26,11 @@ namespace {
 // Set in the child's environment by restart(): "you are the update".
 const wchar_t* kRestartedFlag = L"FFB_COOP_UPDATED";
 
-// The exe is well under a megabyte; a minute is plenty over any real line.
+// 3 s to resolve and connect; then the answer and each read may take kStallMs
+// (src/channel.h): a host that sends nothing for that long has stalled, and the
+// exe is fetched again from the mirror (#64).
 const DWORD kConnectTimeoutMs  = 3000;
-const DWORD kTransferTimeoutMs = 60000;
+const DWORD kTransferTimeoutMs = kStallMs;
 
 std::wstring widen(const std::string& s) {
     if (s.empty()) return std::wstring();
@@ -105,31 +107,34 @@ public:
         }
     }
 
-    // ffbcoop.com first, the coopmods.com form only when ffbcoop.com does not
-    // answer at all (#35, src/channel.h): an HTTP status is the server's answer.
+    // ffbcoop.com first, then the mirror dl.ffbcoop.com when ffbcoop.com stalls
+    // or does not answer (#64, src/channel.h): an HTTP status is the server's
+    // answer. Each try writes `dest` and its hash from the start.
     bool download(const std::string& url, const std::wstring& dest,
                   std::string* sha256_hex, std::uint64_t* got) override {
         bool ok = false;
         const std::string served = first_answer(
             url,
             [&](const std::string& u) {
-                bool answered = false;
-                ok = download_from(u, dest, sha256_hex, got, &answered);
-                return answered;
+                bool stalled = false;
+                ok = download_from(u, dest, sha256_hex, got, &stalled);
+                return !stalled;
             },
             [&](const std::string& host, const std::string& next) {
-                warn("self-update: " + host + " did not answer -- trying " + next);
+                warn("self-update: " + host + " stalled -- fetching the exe from " + next);
             });
         if (ok) note("self-update: downloaded from " + url_host(served));
         return ok;
     }
 
 private:
-    // One GET of `url` into `dest`. `answered`: the server sent a response, so
-    // another name for it would only say the same.
+    // One GET of `url` into `dest`. `stalled`: no answer, or no data for
+    // kStallMs before the first byte or between two reads -- worth another host.
+    // An HTTP status, or a file that cannot be written, is not.
     bool download_from(const std::string& url, const std::wstring& dest,
-                       std::string* sha256_hex, std::uint64_t* got, bool* answered) {
-        *got = 0;
+                       std::string* sha256_hex, std::uint64_t* got, bool* stalled) {
+        *got     = 0;
+        *stalled = true;   // until the server answers
         const std::wstring wurl = widen(url);
 
         URL_COMPONENTS uc = { sizeof(uc) };
@@ -169,7 +174,7 @@ private:
                                 login.empty() ? 0 : (DWORD)-1L, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
             !WinHttpReceiveResponse(req.h, nullptr))
             return false;
-        *answered = true;
+        *stalled = false;
         DWORD status = 0, sz = sizeof(status);
         WinHttpQueryHeaders(req.h, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
                             WINHTTP_HEADER_NAME_BY_INDEX, &status, &sz, WINHTTP_NO_HEADER_INDEX);
@@ -186,7 +191,7 @@ private:
         std::vector<char> buf(64 * 1024);
         for (;;) {
             DWORD n = 0;
-            if (!WinHttpReadData(req.h, buf.data(), (DWORD)buf.size(), &n)) return false;
+            if (!WinHttpReadData(req.h, buf.data(), (DWORD)buf.size(), &n)) { *stalled = true; return false; }
             if (n == 0) break;
             s.feed(buf.data(), n);
             out.write(buf.data(), n);

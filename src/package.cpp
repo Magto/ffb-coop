@@ -93,7 +93,20 @@ std::string fetch(Net& net, const std::string& url, Want& w, std::FILE* log) {
     bool          too_big = false, write_failed = false;
     int           last_pct = -1;
     const bool    progress = log && f.size > (4ull << 20);
-    const int status = net.get(url, [&](const char* p, std::size_t n) {
+    // Fetched again from the start from the mirror when ffbcoop.com stalls
+    // halfway (#64, src/net.h MirrorNet): an empty .new, a fresh hash, no count.
+    auto restart = [&] {
+        if (progress) std::fprintf(log, "\r%40s\r", "");
+        out.close();
+        out.clear();
+        out.open(w.staged, std::ios::binary | std::ios::trunc);
+        sha      = Sha256();
+        got      = 0;
+        too_big  = write_failed = false;
+        last_pct = -1;
+        return (bool)out;
+    };
+    const int status = net.get_restartable(url, [&](const char* p, std::size_t n) {
         if (got + n > f.size) { too_big = true; return false; }
         out.write(p, (std::streamsize)n);
         if (!out) { write_failed = true; return false; }
@@ -109,7 +122,7 @@ std::string fetch(Net& net, const std::string& url, Want& w, std::FILE* log) {
             }
         }
         return true;
-    });
+    }, restart);
     if (progress) std::fprintf(log, "\r%40s\r", "");
     out.close();
 

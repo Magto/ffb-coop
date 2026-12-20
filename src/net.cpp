@@ -139,35 +139,71 @@ bool same_sha256(const std::string& a, const std::string& b) {
 
 int get_body(Net& net, const std::string& url, std::string* body) {
     body->clear();
-    return net.get(url, [body](const char* p, std::size_t n) { body->append(p, n); return true; });
+    return net.get_restartable(
+        url, [body](const char* p, std::size_t n) { body->append(p, n); return true; },
+        [body] { body->clear(); return true; });
 }
 
-// --- ffbcoop.com first (#35) ------------------------------------------------
+// --- ffbcoop.com, then dl.ffbcoop.com (#35, #64) ---------------------------
 
-int MirrorNet::get(const std::string& url, const Sink& sink) {
+namespace {
+
+// The last path segment of `url`, its %XX decoded, for the log: "FFB Co-op.exe".
+std::string file_name(const std::string& url) {
+    const std::string path = url.substr(0, url.find_first_of("?#"));
+    const std::string seg  = path.substr(path.rfind('/') + 1);
+    std::string out;
+    for (std::size_t i = 0; i < seg.size(); ++i) {
+        if (seg[i] == '%' && i + 2 < seg.size() && hex_value(seg[i + 1]) >= 0 && hex_value(seg[i + 2]) >= 0) {
+            out += (char)(hex_value(seg[i + 1]) * 16 + hex_value(seg[i + 2]));
+            i += 2;
+        } else {
+            out += seg[i];
+        }
+    }
+    return out.empty() ? url : out;
+}
+
+}  // namespace
+
+int MirrorNet::get(const std::string& url, const Sink& sink) { return fetch(url, sink, nullptr); }
+
+int MirrorNet::get_restartable(const std::string& url, const Sink& sink, const Restart& restart) {
+    return fetch(url, sink, restart ? &restart : nullptr);
+}
+
+int MirrorNet::fetch(const std::string& url, const Sink& sink, const Restart* restart) {
     const std::string last = mirror_urls(url).back();
-    int status = 0;
+    const std::string name = file_name(url);
+    int  status    = 0;
+    bool delivered = false;   // the sink holds bytes from a broken transfer
     const std::string served = first_answer(
         url,
         [&](const std::string& u) {
-            // A name that did not answer once this start is not asked again,
-            // unless it is the last one left: a dropped connection costs its
-            // timeout once, not once per file.
-            if (u != last && silent_.count(url_host(u))) return false;
-            bool got_bytes = false;
+            // A host that stalled once this start is not asked again while
+            // another is left: a throttled line costs its wait once, not once
+            // per file.
+            if (u != last && stalled_.count(url_host(u))) return false;
             status = inner_.get(u, [&](const char* p, std::size_t n) {
-                got_bytes = true;
+                delivered = true;
                 return sink(p, n);
             });
-            return status != 0 || got_bytes;
+            if (status != 0) return true;
+            if (delivered) {
+                // Bytes the receiver cannot take back: no other host is tried.
+                if (!restart || !(*restart)()) return true;
+                delivered = false;
+            }
+            return false;
         },
         [&](const std::string& host, const std::string& next) {
-            if (silent_.insert(host).second && log_) log_("[!] " + host + " did not answer -- trying " + next);
+            if (stalled_.insert(host).second && log_)
+                log_("[!] " + host + " stalled on " + name + " -- fetching it from " + next);
         });
-    if (status != 0) {
+    if (status != 0 && log_) {
         const std::string host = url_host(served);
-        if (host != last_host_ && log_) log_("[*] reached " + (host.empty() ? served : host));
-        last_host_ = host;
+        log_("[*] " + name + " from " + (host.empty() ? served : host) +
+             (status == 200 ? std::string() : " (HTTP " + std::to_string(status) + ")"));
     }
     return status;
 }
@@ -223,7 +259,9 @@ int WinHttpNet::get(const std::string& url_utf8, const Sink& sink) {
                                        uc.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0);
     if (!req) { WinHttpCloseHandle(conn); return 0; }
     // 3 s to resolve and connect: the host either answers at once or is not there.
-    WinHttpSetTimeouts(req, 3000, 3000, (int)timeout_ms_, (int)timeout_ms_);
+    // Then kStallMs for the answer and for each read: a host that sends nothing
+    // for that long has stalled, and the read fails as status 0 (#64).
+    WinHttpSetTimeouts(req, 3000, 3000, (int)kStallMs, (int)kStallMs);
 
     // The dev login (#26), for a URL under the dev channel's prefix only. Never
     // followed through a redirect: the header would go wherever it points.
