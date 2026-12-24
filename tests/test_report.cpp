@@ -169,6 +169,28 @@ int main() {
         CHECK(out == "<home>\\a <user>");
     }
     {
+        // #59: the same name in Windows' ANSI code page, cp1252 on a Swedish or
+        // English PC (å is the one byte 0xE5 there); UTF-8 still goes too. The
+        // test names the code page, so it checks the same on every Windows PC.
+        PcIdentity mans;
+        mans.profile = "C:\\Users\\M\xC3\xA5ns";
+        mans.user = "M\xC3\xA5ns";
+        CHECK(scrub_log("C:\\Users\\M\xC3\xA5ns\\a M\xC3\xA5ns", mans) == "<home>\\a <user>");
+#ifdef _WIN32
+        mans.ansi_code_page = 1252;
+        CHECK(scrub_log("C:\\Users\\M\xE5ns\\a M\xE5ns", mans) == "<home>\\a <user>");
+        CHECK(scrub_log("C:\\Users\\M\xC3\xA5ns\\a M\xC3\xA5ns", mans) == "<home>\\a <user>");
+        // A name the code page cannot hold is skipped in that form, not looked
+        // for as a look-alike: cp1250 has the L with stroke (0xA3), cp1252 not.
+        PcIdentity lukasz;
+        lukasz.user = "\xC5\x81ukasz";
+        lukasz.ansi_code_page = 1250;
+        CHECK(scrub_log("by \xA3ukasz, Lukasz", lukasz) == "by <user>, Lukasz");
+        lukasz.ansi_code_page = 1252;
+        CHECK(scrub_log("by \xC5\x81ukasz, Lukasz", lukasz) == "by <user>, Lukasz");
+#endif
+    }
+    {
         // Nothing to look for: the bytes as they were.
         const std::string text = "C:\\Users\\Martin\\x\0y";
         CHECK(scrub_log(text, PcIdentity{}) == text);
@@ -264,6 +286,25 @@ int main() {
         // The last 33 bytes start mid-character, so 32 are read: 16 characters.
         CHECK(one.size() == 1 && gunzip_all(one[0].gz) == "\\Mewgenics.exe\r\n");
     }
+#ifdef _WIN32
+    {
+        // #59: a crash log written in the ANSI code page (cp1252) is scrubbed
+        // in what is packed, and the same names in UTF-8 still are.
+        PcIdentity mans;
+        mans.profile = "C:\\Users\\M\xC3\xA5ns";
+        mans.user = "M\xC3\xA5ns";
+        mans.ansi_code_page = 1252;
+        const fs::path f = root / "Mewgenics" / "logs" / "ansi_crash.txt";
+        std::string line;
+        std::vector<ReportFile> out;
+        write_file(f, "Crash: C:\\Users\\M\xE5ns\\a and M\xE5ns\r\n");
+        CHECK(pack_report("mewgenics", {candidate(f, "ansi_crash.txt", LogWhat::Crash)}, mans, &out, &line));
+        CHECK(out.size() == 1 && gunzip_all(out[0].gz) == "Crash: <home>\\a and <user>\r\n");
+        write_file(f, "Crash: C:\\Users\\M\xC3\xA5ns\\a and M\xC3\xA5ns\r\n");
+        CHECK(pack_report("mewgenics", {candidate(f, "ansi_crash.txt", LogWhat::Crash)}, mans, &out, &line));
+        CHECK(out.size() == 1 && gunzip_all(out[0].gz) == "Crash: <home>\\a and <user>\r\n");
+    }
+#endif
     {
         // Two names the same without regard to case: the second is -2.
         std::string line;

@@ -30,6 +30,7 @@ struct PcIdentity {
     std::string profile;                 // the user profile folder, e.g. C:\Users\Martin
     std::string user;                    // the user name, e.g. Martin
     std::vector<std::string> computer;   // the computer's names: NetBIOS and DNS host name
+    unsigned ansi_code_page = 0;         // the names are also looked for in this code page; 0 is CP_ACP, the PC's own
 };
 
 #ifdef _WIN32
@@ -47,7 +48,9 @@ inline constexpr const char* kScrubComputer = "<computer>";
 // the bytes it is. The profile folder is found with `\`, `/` or `\\` between
 // its parts; a name only as a whole word (not inside a longer run of letters
 // and digits). ASCII letters match without regard to case, as Windows compares
-// names.
+// names. On Windows the names are also looked for in this PC's ANSI code
+// page's bytes (who.ansi_code_page), so a log written in that code page is
+// scrubbed too; a name the code page cannot hold is skipped in that form.
 std::string scrub_log(const std::string& bytes, const PcIdentity& who);
 
 // The route's limits, checked before anything is sent. The route itself takes
