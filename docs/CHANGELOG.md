@@ -5,10 +5,10 @@ closes.
 
 ## Unreleased
 
+- Report a bug also takes your user and computer names out of logs written in Windows' ANSI code page (cp1252 on a Swedish or English PC). (#59)
 - FFB Co-op.exe starts They Are Billions co-op: put it next to `TheyAreBillions.exe` and it downloads the mod into `FFB Co-op\` and starts it, and updates it on every start. It needs v4, and v3 updates itself to v4 first. (#67)
 - FFB Co-op.exe is v4 (4.0.0), and v3 updates itself to it on its next start. New since v3: Report a bug sends your logs from the `FFB Co-op` folder, a download that stalls is finished from the mirror dl.ffbcoop.com, a signed file meant for another address or an old games.json is refused, and They Are Billions co-op is trusted, ready for when the game is added to the list. (#66)
 - FFB Co-op.exe switches to the download mirror dl.ffbcoop.com on its own when a download from ffbcoop.com stalls (nothing for 15 seconds, at the start or halfway through a file), and finishes the update from there; the files are checked against the same signature and sha256 as before. It no longer tries coopmods.com, and the console names the host each file came from. (#64)
-- Report a bug also takes your user and computer names out of logs written in Windows' ANSI code page (cp1252 on a Swedish or English PC). (#59)
 - FFB Co-op.exe has Report a bug: double-click `Report a bug.cmd` in the `FFB Co-op` folder (or start `FFB Co-op.exe --report`), tick the logs to send, write what happened, and it sends them with your user and computer names taken out and shows a code to paste into your bug report on Discord, already on the clipboard. Nothing is sent until you press Enter, and Q quits. (#51)
 - FFB Co-op - dev.exe 3.0.2 signs in to the dev channel with its current password, so it no longer stops at "ffbcoop.com refused the dev password (HTTP 401)". A 3.0.1 that is refused cannot update itself to it: download 3.0.2 by hand once. (no issue)
 - FFB Co-op - dev.exe starts They Are Billions co-op: put it next to `TheyAreBillions.exe` and it downloads the mod into `FFB Co-op dev\` and starts it, and updates it on every start. The mod's manifest is signed with the They Are Billions co-op key, which may sign that game's manifest and nothing else; FFB Co-op.exe trusts the key too, and lists the game once it has been tested on the dev channel. (Refs #23)

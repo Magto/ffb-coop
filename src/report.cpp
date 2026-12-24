@@ -267,10 +267,12 @@ ReportAnswer refused_here(const std::string& line) {
 }
 
 #ifdef _WIN32
-// `s` (UTF-8) in this PC's ANSI code page, or empty when that code page cannot
-// hold every character of it (#59). A log written in the ANSI code page stores
-// each non-ASCII letter as one byte, not as UTF-8's several.
-std::string ansi_form(const std::string& s) {
+// `s` (UTF-8) in the ANSI code page `code_page`, or empty when that code page
+// cannot hold every character of it (#59). A log written in such a code page
+// stores a non-ASCII letter as other bytes than UTF-8's: cp1252's a-ring is one.
+// Also empty when the code page is UTF-8 (a PC set to it): Windows refuses
+// these flags there, and the form would be the UTF-8 one anyway.
+std::string ansi_form(const std::string& s, unsigned code_page) {
     if (s.empty()) return s;
     const int wlen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.data(), (int)s.size(), nullptr, 0);
     if (wlen <= 0) return std::string();
@@ -279,11 +281,14 @@ std::string ansi_form(const std::string& s) {
         return std::string();
     BOOL used_default = FALSE;
     const int alen =
-        WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, w.data(), wlen, nullptr, 0, nullptr, &used_default);
+        WideCharToMultiByte(code_page, WC_NO_BEST_FIT_CHARS, w.data(), wlen, nullptr, 0, nullptr, &used_default);
     if (alen <= 0 || used_default) return std::string();
     std::string out((std::size_t)alen, '\0');
-    WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, w.data(), wlen, &out[0], alen, nullptr, &used_default);
-    return used_default ? std::string() : out;
+    if (WideCharToMultiByte(code_page, WC_NO_BEST_FIT_CHARS, w.data(), wlen, &out[0], alen, nullptr, &used_default) !=
+            alen ||
+        used_default)
+        return std::string();
+    return out;
 }
 #endif
 
@@ -312,7 +317,7 @@ std::string scrub_log(const std::string& bytes, const PcIdentity& who) {
     // skipped in that form. A form equal to the UTF-8 one is already there.
     const std::size_t utf8_needles = needles.size();
     for (std::size_t k = 0; k < utf8_needles; ++k) {
-        const std::string ansi = ansi_form(needles[k].text);
+        const std::string ansi = ansi_form(needles[k].text, who.ansi_code_page);
         if (!ansi.empty() && ansi != needles[k].text) needles.push_back({ansi, needles[k].token});
     }
 #endif

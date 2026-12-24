@@ -20,10 +20,6 @@
 #include <string>
 #include <vector>
 
-#ifdef _WIN32
-#include <windows.h>
-#endif
-
 using namespace ffb;
 namespace fs = std::filesystem;
 
@@ -174,17 +170,24 @@ int main() {
     }
     {
         // #59: the same name in Windows' ANSI code page, cp1252 on a Swedish or
-        // English PC (å is the one byte 0xE5 there); UTF-8 still goes too. Only
-        // a PC whose ANSI code page is cp1252 can hold these as its ANSI form.
+        // English PC (å is the one byte 0xE5 there); UTF-8 still goes too. The
+        // test names the code page, so it checks the same on every Windows PC.
         PcIdentity mans;
         mans.profile = "C:\\Users\\M\xC3\xA5ns";
         mans.user = "M\xC3\xA5ns";
         CHECK(scrub_log("C:\\Users\\M\xC3\xA5ns\\a M\xC3\xA5ns", mans) == "<home>\\a <user>");
 #ifdef _WIN32
-        if (GetACP() == 1252) {
-            const std::string cp1252 = "C:\\Users\\M\xE5ns\\a M\xE5ns";
-            CHECK(scrub_log(cp1252, mans) == "<home>\\a <user>");
-        }
+        mans.ansi_code_page = 1252;
+        CHECK(scrub_log("C:\\Users\\M\xE5ns\\a M\xE5ns", mans) == "<home>\\a <user>");
+        CHECK(scrub_log("C:\\Users\\M\xC3\xA5ns\\a M\xC3\xA5ns", mans) == "<home>\\a <user>");
+        // A name the code page cannot hold is skipped in that form, not looked
+        // for as a look-alike: cp1250 has the L with stroke (0xA3), cp1252 not.
+        PcIdentity lukasz;
+        lukasz.user = "\xC5\x81ukasz";
+        lukasz.ansi_code_page = 1250;
+        CHECK(scrub_log("by \xA3ukasz, Lukasz", lukasz) == "by <user>, Lukasz");
+        lukasz.ansi_code_page = 1252;
+        CHECK(scrub_log("by \xC5\x81ukasz, Lukasz", lukasz) == "by <user>, Lukasz");
 #endif
     }
     {
@@ -284,12 +287,13 @@ int main() {
         CHECK(one.size() == 1 && gunzip_all(one[0].gz) == "\\Mewgenics.exe\r\n");
     }
 #ifdef _WIN32
-    if (GetACP() == 1252) {
+    {
         // #59: a crash log written in the ANSI code page (cp1252) is scrubbed
         // in what is packed, and the same names in UTF-8 still are.
         PcIdentity mans;
         mans.profile = "C:\\Users\\M\xC3\xA5ns";
         mans.user = "M\xC3\xA5ns";
+        mans.ansi_code_page = 1252;
         const fs::path f = root / "Mewgenics" / "logs" / "ansi_crash.txt";
         std::string line;
         std::vector<ReportFile> out;
