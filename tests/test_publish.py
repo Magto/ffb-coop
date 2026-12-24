@@ -24,6 +24,7 @@ OTHER_PUB = "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c"
 COOPMODS_PUB = "43706304f0fae090f7a2afd96e06d207ab193ea52a527d6576073ce281b30a59"
 TAB_PUB = "1283a33131f8652a3d75b124f5658d5cb7cc0c628e03243951dc9af8fb81e839"   # They Are Billions co-op (Simon)
 TAB_DEV_MANIFEST_URL = "https://tab.ffbcoop.com/update/dev/manifest.json"
+TAB_MANIFEST_URL = "https://tab.ffbcoop.com/update/manifest.json"   # the public one, confirmed on #67
 
 REAL_TRUSTED_KEYS = signing.trusted_keys
 _module = {}
@@ -1233,7 +1234,16 @@ class Dev(unittest.TestCase):
         self.assertEqual(publish.GAMES_URL, "https://ffbcoop.com/games.json")
         games_in = load(os.path.join(REPO, "site", "games.json.in"))
         self.assertEqual([g["manifest"] for g in games_in["games"]],
-                         ["https://mewgenics.ffbcoop.com/update/manifest.json"])   # They Are Billions: dev channel first
+                         ["https://mewgenics.ffbcoop.com/update/manifest.json", TAB_MANIFEST_URL])   # #67: both games
+
+    def test_public_they_are_billions_entry_is_the_dev_entry_but_for_the_manifest(self):
+        # #67, Done bullet 1: exe, steam_appid 644930 and launcher as in the dev entry, the public manifest address.
+        def tab(path):
+            return [g for g in load(path)["games"] if g["id"] == "theyarebillions"]
+        self.assertEqual(tab(publish.GAMES_IN), [{
+            "id": "theyarebillions", "name": "They Are Billions", "exe": "TheyAreBillions.exe",
+            "steam_appid": 644930, "manifest": TAB_MANIFEST_URL, "launcher": "FfbTab.Launcher.exe"}])
+        self.assertEqual(tab(publish.DEV_GAMES_IN), [dict(tab(publish.GAMES_IN)[0], manifest=TAB_DEV_MANIFEST_URL)])
 
     def test_dev_flags_without_dev_refused(self):
         for extra in (["--no-exe"], ["--package", "mewgenics", self.pkg], ["--package-version", "1"],

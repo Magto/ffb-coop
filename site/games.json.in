@@ -19,6 +19,14 @@
           {"in": "{wer}", "match": "AppCrash_Mewgenics.exe_*\\Report.wer", "what": "crash"}
         ]
       }
+    },
+    {
+      "id": "theyarebillions",
+      "name": "They Are Billions",
+      "exe": "TheyAreBillions.exe",
+      "steam_appid": 644930,
+      "manifest": "https://tab.ffbcoop.com/update/manifest.json",
+      "launcher": "FfbTab.Launcher.exe"
     }
   ]
 }
