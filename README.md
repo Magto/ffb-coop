@@ -2,8 +2,8 @@
 
 `FFB Co-op.exe` is one download for every co-op-modded game. Put it in the game's folder, next to
 the game's exe, and start it: it updates itself, recognises the game, downloads or updates that
-game's co-op mod into a `FFB Co-op` subfolder, and starts the game with the mod. Mewgenics is the
-first game; a second is planned.
+game's co-op mod into a `FFB Co-op` subfolder, and starts the game with the mod. The games are
+Mewgenics and They Are Billions.
 
 To uninstall, delete `FFB Co-op.exe` and the `FFB Co-op` folder next to it.
 
