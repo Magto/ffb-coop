@@ -395,7 +395,11 @@ The order:
 | 2. `tools/publish.py --release N` publishes the #23 launcher. It writes `"signed_as": "games.json"` into games.json itself, and refuses to upload until every listed game's live manifest is signed by a trusted key and says `"<id> manifest"`, so step 1 cannot be skipped. | Reads games.json, ignores the new key, sees the higher version and updates itself, as in every release. | Reads both names and goes on as before. |
 
 A second game is listed in games.json only after step 2, with its manifest carrying `"<id> manifest"`
-from its first publish. The dev channel follows the same order: `publish.py --dev` writes
+from its first publish. They Are Billions is the first one (#67), listed from release 4 on, the first public release that
+trusts its key. A v3 launcher reads that games.json, updates itself to 4.0.0 before it looks for a game, and the
+restarted v4 installs They Are Billions; a v3 whose self-update fails refuses the They Are Billions manifest, since it
+does not know the key that signs it, changes nothing in the folder and tries the update again on its next start.
+Mewgenics on a v3 is unaffected. The dev channel follows the same order: `publish.py --dev` writes
 `"dev games.json"` and `"<id> manifest"` into what it publishes, and checks every listed manifest it does
 not publish itself the same way, reading a `/dev/` one with the dev password from `FFB_DEV_PASSWORD`.
 Without the password it names those manifests in a warning and does not check them (a dev exe from #23 on
@@ -434,7 +438,7 @@ form.
 |---|---|---|
 | games.json | `https://ffbcoop.com/games.json` | `https://ffbcoop.com/dev/games.json` |
 | Its own update | `https://ffbcoop.com/launcher/FFB%20Co-op.exe` | `https://coopmods.com/dev/launcher/FFB%20Co-op%20-%20dev.exe`, fetched on ffbcoop.com |
-| A game's manifest | whatever games.json names (Mewgenics: `https://mewgenics.ffbcoop.com/update/manifest.json`) | whatever the dev games.json names (Mewgenics: `https://coopmods.com/dev/mewgenics/manifest.json`, fetched on ffbcoop.com) |
+| A game's manifest | whatever games.json names (Mewgenics: `https://mewgenics.ffbcoop.com/update/manifest.json`; They Are Billions: `https://tab.ffbcoop.com/update/manifest.json`) | whatever the dev games.json names (Mewgenics: `https://coopmods.com/dev/mewgenics/manifest.json`, fetched on ffbcoop.com) |
 | Package folder | `<game folder>\FFB Co-op\` | `<game folder>\FFB Co-op dev\` |
 | Password | none | the shared dev password, below |
 | Version | `N.0.0` (vN) | `N.0.D`: dev build D, D at least 1 (`FFB_DEV_BUILD`) |
@@ -616,8 +620,8 @@ the loader finds `mewcoop.dll` by name next to itself (`loader/mewcoop_loader.cp
 - **No settings carry-over** (Martin's pick: "Start fresh"). A player switching from the standalone
   loader sets up `FFB Co-op\mewcoop.json` again, and the Mewgenics changelog must say so.
 
-The second game's package brings its own launcher. Whether it uses a mod API or injection is not
-known yet, and FFB Co-op.exe assumes neither.
+They Are Billions' package brings its own launcher, `FfbTab.Launcher.exe`. How it puts the mod into the game is its
+own business; FFB Co-op.exe only starts it.
 
 ## Server layout
 
@@ -629,7 +633,8 @@ known yet, and FFB Co-op.exe assumes neither.
 | `https://ffbcoop.com/games.json.sig` | its signature ([Signatures](#signatures)) — served **without** the cookie |
 | `https://ffbcoop.com/launcher/FFB%20Co-op.exe` | the launcher's own update — served **without** the cookie |
 | `https://mewgenics.ffbcoop.com/update/manifest.json` and its sibling files | the Mewgenics package, already published by mewgenics-coop, already cookie-free; `manifest.json.sig` beside it from mewgenics-coop#553 |
-| `https://tab.ffbcoop.com/update/dev/manifest.json` and its sibling files | the They Are Billions dev package, listed in the dev games.json only for now (Martin, coop-board thread 21: "Dev channel first, release 4 after it's tested"); published and signed by the They Are Billions co-op repo with its own key, `manifest.json.sig` beside it; not behind the dev password. Its public package will be `https://tab.ffbcoop.com/update/manifest.json` |
+| `https://tab.ffbcoop.com/update/dev/manifest.json` and its sibling files | the They Are Billions dev package, listed in the dev games.json; published and signed by the They Are Billions co-op repo with its own key, `manifest.json.sig` beside it; not behind the dev password |
+| `https://tab.ffbcoop.com/update/manifest.json` and its sibling files | the They Are Billions public package, listed in the public games.json since #67 (Martin, coop-board thread 21: "Dev channel first, release 4 after it's tested"); published and signed the same way, cookie-free. The mirror `dl.ffbcoop.com` does not serve it, so a stalled download has no second host |
 | `https://ffbcoop.com/dev/…` | the [dev channel](#dev-channel) (#26): its games.json and `.sig`, `launcher/FFB Co-op - dev.exe`, and `<game id>/manifest.json`, its `.sig` and its files -- behind the shared dev password |
 
 The Caddyfile is a single-file bind mount: **never `sed -i` it** (that replaces the inode and the
@@ -669,7 +674,7 @@ that". The one server answers to both names with the same files, the same `/dev/
   downloaded from <host>`, and `self-update: ffbcoop.com stalled -- fetching the exe from dl.ffbcoop.com`.
 - **Error screens name ffbcoop.com.**
 - `tools/publish.py` writes and checks ffbcoop.com URLs, and site/games.json.in names the Mewgenics manifest on
-  `mewgenics.ffbcoop.com`.
+  `mewgenics.ffbcoop.com` and the They Are Billions one on `tab.ffbcoop.com`.
 
 ## Versions
 
