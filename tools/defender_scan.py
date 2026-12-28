@@ -108,17 +108,30 @@ def one_try(path, script):
     """-> what the scan in the VM printed; "" when the file could not be sent. Raises subprocess.TimeoutExpired.
     The file goes with sftp and nothing goes on the script's standard input: of 100 launcher-sized files sent there 11
     hung, 8 of them halfway through the file, and of 200 sent with sftp none did (#86, 2026-12-28)."""
-    ssh = os.path.join(VM_TOOLS, "win11-ssh")
     folder = "C:/src/ffb-coop-scan-" + uuid.uuid4().hex   # a new one each try: one that was cut off may still be at work
-    sent = subprocess.run(["sftp", "-q", "-b", "-", "-D", shlex.quote(ssh) + " -s sftp"], text=True, timeout=SEND_S,
-                          input=f'mkdir "/{folder}"\nput "{path}" "/{folder}/FFB Co-op.exe"\n', stdout=subprocess.DEVNULL)
-    if sent.returncode != 0:
+    if not send(path, folder):
+        print("defender_scan: the file could not be sent to the VM", file=sys.stderr, flush=True)
         return ""
     script = script.replace("@DIR@", folder.replace("/", "\\"))
-    cmd = [ssh, "powershell -NoProfile -NonInteractive -EncodedCommand "
+    cmd = [os.path.join(VM_TOOLS, "win11-ssh"), "powershell -NoProfile -NonInteractive -EncodedCommand "
            + base64.b64encode(script.encode("utf-16-le")).decode("ascii")]
     return subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True, encoding="utf-8",
                           errors="replace", timeout=TRY_S).stdout
+
+
+def send(path, folder):
+    """Copies the file at path into a new folder in the VM. -> True when all of it went, within SEND_S."""
+    ssh = shlex.quote(os.path.join(VM_TOOLS, "win11-ssh"))
+    p = subprocess.Popen(["sftp", "-q", "-b", "-", "-D", ssh + " -s sftp"], stdin=subprocess.PIPE,
+                         stdout=subprocess.DEVNULL, text=True, start_new_session=True)
+    try:
+        p.communicate(f'mkdir "/{folder}"\nput "{path}" "/{folder}/FFB Co-op.exe"\n', timeout=SEND_S)
+    except BaseException as e:
+        os.killpg(p.pid, signal.SIGKILL)   # sftp and the ssh it started, which would live on by itself
+        p.wait()
+        if not isinstance(e, subprocess.TimeoutExpired):
+            raise
+    return p.returncode == 0
 
 
 def run_in_vm(data, who):
@@ -244,6 +257,8 @@ def run(argv):
     if a.if_due and not a.live:
         ap.error("--if-due only goes with --live")
     if a.booked:
+        # vmbook passes a stop on as SIGTERM: leave through the clean-up, so no copy of the file and no ssh stays.
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))
         return booked(sys.stdin.read())
     now = datetime.datetime.now().astimezone()
     if a.file:

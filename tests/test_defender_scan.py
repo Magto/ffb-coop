@@ -3,7 +3,7 @@ launcher. No network and no VM: MpCmdRun's answers are what it printed in win11-
 
     python -m unittest discover -s tests -p "test_*.py"
 """
-import base64, contextlib, datetime, hashlib, io, json, os, re, stat, sys, tempfile, unittest
+import base64, contextlib, datetime, hashlib, io, json, os, re, stat, sys, tempfile, time, unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
@@ -111,8 +111,9 @@ class ScanBytes(unittest.TestCase):
                 write("vmbook", '#!/bin/sh\necho "$2" > "$FFB_VM_TOOLS/kind"\n'
                                 'while [ "$1" != -- ]; do shift; done; shift; exec "$@"\n')
                 write("sftp", '#!/bin/sh\ncd "$FFB_VM_TOOLS"; n=$(($(cat n) + 1)); echo $n > n; t=$(cat try$n)\n'
-                              'printf "%s" "$*" > sftp_args; cat > batch\n'
-                              '[ "$t" = nosend ] && exit 1\n[ "$t" = hangsend ] && { sleep 8; exit 0; }\n'
+                              'printf "%s" "$*" > sftp_args; cat > batch; cat batch >> batches\n'
+                              '[ "$t" = nosend ] && exit 1\n'
+                              '[ "$t" = hangsend ] && { sh -c "sleep 4; echo > outlived"; exit 0; }\n'
                               'cp "$(sed -n \'s/^put "\\([^"]*\\)" .*/\\1/p\' batch)" sent\n')
                 write("win11-ssh", '#!/bin/sh\ncd "$FFB_VM_TOOLS"; n=$(cat n); echo $n >> scans\n'
                                    'printf "%s" "$1" > cmd; cat > stdin; t=$(cat try$n)\n'
@@ -135,12 +136,18 @@ class ScanBytes(unittest.TestCase):
                 self.assertEqual(read("stdin"), "")   # what is sent there may never arrive whole (#86)
                 self.assertEqual(read("scans").split(), [str(n) for n, t in enumerate(tries[:int(read("n"))], 1)
                                                          if "send" not in t])
-                self.assertIn(os.path.join(tmp, "win11-ssh") + " -s sftp", read("sftp_args"))
-                folder = re.search('^mkdir "/(C:/src/ffb-coop-scan-[0-9a-f]{32})"$', read("batch"), re.M).group(1)
+                self.assertEqual(read("sftp_args"), f"-q -b - -D {os.path.join(tmp, 'win11-ssh')} -s sftp")
+                folders = re.findall('^mkdir "/(C:/src/ffb-coop-scan-[0-9a-f]{32})"$', read("batches"), re.M)
+                self.assertEqual(len(set(folders)), int(read("n")))   # a new one each try: mkdir fails on an old one
+                folder = folders[-1]
                 self.assertIn(f'" "/{folder}/FFB Co-op.exe"', read("batch"))
                 self.assertEqual(read("kind").strip(), "--light")
                 script = base64.b64decode(read("cmd").split(" ")[-1]).decode("utf-16-le")
                 self.assertIn("$dir = '" + folder.replace("/", "\\") + "'\n", script)   # it scans where the file went
+                self.assertIn("$file = Join-Path $dir 'FFB Co-op.exe'\n", script)
+                if "hangsend" in tries:   # what sftp started ends with it
+                    time.sleep(3)
+                    self.assertFalse(os.path.exists(os.path.join(tmp, "outlived")))
                 code = [l for l in script.splitlines() if not l.lstrip().startswith("#")]   # comments name the flag too
                 scans = [l for l in code if "'-Scan'" in l]
                 self.assertEqual(len(scans), 2)   # the file and the control
@@ -149,18 +156,43 @@ class ScanBytes(unittest.TestCase):
                 self.assertTrue([l for l in code if "'-SignatureUpdate'" in l])
 
 
+@unittest.skipIf(os.name == "nt", "the scan is started from magto-mini; the stand-in is a shell script")
+class Stopped(unittest.TestCase):
+    def test_a_stopped_booking_leaves_no_copy_of_the_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.mkdir(os.path.join(tmp, "t"))
+            sftp = os.path.join(tmp, "sftp")
+            with open(sftp, "w") as f:
+                f.write('#!/bin/sh\nls "$TMPDIR"/*/ > "$FFB_VM_TOOLS/seen.new"; mv "$FFB_VM_TOOLS/seen.new" '
+                        '"$FFB_VM_TOOLS/seen"\nexec sleep 20\n')
+            os.chmod(sftp, 0o755)
+            env = dict(os.environ, FFB_VM_TOOLS=tmp, TMPDIR=os.path.join(tmp, "t"),
+                       PATH=tmp + os.pathsep + os.environ["PATH"])
+            p = ds.subprocess.Popen([sys.executable, ds.__file__, "--booked"], stdin=ds.subprocess.PIPE, env=env)
+            p.stdin.write(base64.b64encode(DATA))
+            p.stdin.close()
+            seen, end = os.path.join(tmp, "seen"), time.monotonic() + 15
+            while not os.path.exists(seen) and time.monotonic() < end:
+                time.sleep(0.05)
+            with open(seen) as f:
+                self.assertIn("launcher", f.read())   # the copy was there when the stop came
+            p.terminate()
+            self.assertEqual(p.wait(10), 143)
+            self.assertEqual(os.listdir(os.path.join(tmp, "t")), [])
+
+
 class VmScripts(unittest.TestCase):
     def test_no_script_reads_to_the_end_of_its_input_and_the_scan_reads_none(self):
         # Windows' sshd does not always pass on the end, nor all of a big file, and the script waits for ever (#86).
-        to_the_end = re.compile(r"\[Console\]::(In\.ReadToEnd|OpenStandardInput)|\$input\b", re.I)
+        to_the_end = re.compile(r"Console\]::(In\.ReadToEnd|OpenStandardInput)|\$input\b", re.I)
         self.assertTrue(to_the_end.search("$bytes = [Convert]::FromBase64String([Console]::In.ReadToEnd())"))
         scripts = {}
         for name in os.listdir(os.path.dirname(ds.PS1)):
             if name.endswith(".ps1"):
                 with open(os.path.join(os.path.dirname(ds.PS1), name), encoding="utf-8") as f:
                     scripts[name] = f.read()
-        self.assertIn("[Console]::In", scripts["vm_dev_build.ps1"])   # one line, the dev password
-        self.assertNotIn("[Console]::In", scripts["defender_scan.ps1"])
+        self.assertIn("Console]::In", scripts["vm_dev_build.ps1"])   # one line, the dev password
+        self.assertNotIn("Console]::In", scripts["defender_scan.ps1"])
         self.assertEqual([n for n, text in scripts.items() if to_the_end.search(text)], [])
 
 
