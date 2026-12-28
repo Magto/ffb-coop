@@ -30,7 +30,7 @@ while [ $# -gt 0 ]; do
         --est) est=${2:?--est needs a value}; shift 2 ;;
         --who) who=${2:?--who needs a value}; shift 2 ;;
         --booked) booked=${2:?}; shift 2 ;;   # internal: already inside the vmbook booking, building this sha
-        -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
         *) die "unknown argument $1 (see --help)" ;;
     esac
 done
