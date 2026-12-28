@@ -1,6 +1,7 @@
 """Unit tests for tools/publish.py and tools/signing.py: the games.json writer, its signature and their
 refusals. No network, no exe needed, and never the real signing key: setUpModule points COOPMODS_SIGNING_KEY at
-RFC 8032's TEST 1 key and makes that the one trusted key.
+RFC 8032's TEST 1 key and makes that the one trusted key. No VM either: Defender's scan (#73) answers "clean" unless a
+test says otherwise.
 
     python -m unittest discover -s tests -p "test_*.py"
 """
@@ -8,6 +9,7 @@ import contextlib, copy, hashlib, io, json, os, struct, sys, tempfile, unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+import defender_scan  # noqa: E402
 import publish  # noqa: E402
 import signing  # noqa: E402
 
@@ -37,13 +39,19 @@ def write_key(path, seed, mode=0o600):
     return path
 
 
+def scanned(verdict, detail, data):
+    return defender_scan.result(verdict, detail, hashlib.sha256(data).hexdigest(), "1.469.10.0")
+
+
 def setUpModule():
     _module["tmp"] = tempfile.TemporaryDirectory()
     key = write_key(os.path.join(_module["tmp"].name, "signing.key"), TEST_SEED)
     _module["patches"] = [mock.patch.dict(os.environ, {signing.KEY_ENV: key}),
                           mock.patch.object(signing, "trusted_keys", return_value=[TEST_PUB]),
                           # The test key may sign every name, as Martin's key does (#23).
-                          mock.patch.object(signing, "key_rules", return_value=[(TEST_PUB, "*")])]
+                          mock.patch.object(signing, "key_rules", return_value=[(TEST_PUB, "*")]),
+                          mock.patch.object(defender_scan, "scan_bytes", side_effect=lambda data, who="":
+                                            scanned(defender_scan.CLEAN, "found no threats", data))]
     for p in _module["patches"]: p.start()
 
 
@@ -644,6 +652,40 @@ class Upload(unittest.TestCase):
         publish.fetch_live_games.side_effect = OSError("no route to host")
         self.assertEqual(self.main(), 1)
         self.assertEqual(self.server.cmds, [])
+
+    def defender_says(self, verdict, detail, *args):
+        """-> (exit code, what it printed, the bytes scanned) of a publish while Defender answers this."""
+        seen, err = [], io.StringIO()
+
+        def scan(data, who=""):
+            self.assertEqual(self.server.cmds, [])   # before the first byte goes up
+            seen.append(data)
+            return scanned(verdict, detail, data)
+        with mock.patch.object(defender_scan, "scan_bytes", side_effect=scan), \
+                contextlib.redirect_stderr(err), contextlib.redirect_stdout(err):
+            rc = publish.main(["--exe", self.exe, "--out", self.out, *args])
+        return rc, err.getvalue(), seen
+
+    def test_exe_defender_flags_refused_before_upload_and_named(self):
+        # #73, first Done bullet; a dry run refuses it too, and neither leaves a signed games.json behind.
+        for args in ((), ("--dry-run",)):
+            with self.subTest(args=args):
+                rc, out, seen = self.defender_says(defender_scan.FLAGGED, "Trojan:Win32/Yomal!rfn", *args)
+                self.assertEqual((rc, seen, self.server.cmds), (1, [self.data], []))
+                self.assertIn("REFUSED", out)
+                self.assertIn("Trojan:Win32/Yomal!rfn", out)
+                self.assertFalse(os.path.exists(self.out) or os.path.exists(self.out + ".sig"))
+        rc, _, seen = self.defender_says(defender_scan.CLEAN, "found no threats")   # the same exe, clean, goes up
+        self.assertEqual((rc, seen), (0, [self.data]))
+        self.assertEqual(self.server.files[publish.REMOTE + "/launcher/" + publish.EXE_NAME], self.data)
+
+    def test_exe_that_could_not_be_scanned_refused_and_only_warned_about_on_a_dry_run(self):
+        rc, out, seen = self.defender_says(defender_scan.NOT_SCANNED, "no report from the VM")
+        self.assertEqual((rc, seen, self.server.cmds), (1, [self.data], []))
+        self.assertIn("no report from the VM", out)
+        rc, out, _ = self.defender_says(defender_scan.NOT_SCANNED, "no report from the VM", "--dry-run")
+        self.assertEqual((rc, self.server.cmds), (0, []))
+        self.assertIn("a real publish refuses", out)
 
 
 def dumps_bytes(doc):
