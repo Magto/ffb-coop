@@ -38,7 +38,9 @@ The same exe serves every game. There is no Steam lookup and no game menu: the f
    image aside, move the new file into place, relaunch), with its MIT notice and attribution. A
    download that fails its checks replaces nothing, and the current exe carries on with a one-line
    warning **(spec default)**. A restart must never loop: the restarted exe that finds itself
-   current does not update again, and one that fails to replace itself carries on as it is.
+   current does not update again, and one that fails to replace itself carries on as it is. When
+   Windows refuses to start the new exe with error 225 (blocked as a virus or unwanted software), the
+   warning says that a virus scanner blocked the update and that the old version is still running (#75).
 3. **Find the game.** Look in the game folder for the `exe` of every entry in `games`
    (case-insensitive, the folder itself only, no subfolders).
    - **Exactly one match** — that is the game. Carry on.

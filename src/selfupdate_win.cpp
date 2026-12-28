@@ -240,19 +240,21 @@ public:
         // inherited too, so the restart starts exactly as this process did.
         const BOOL ok = CreateProcessW(exe.c_str(), mutable_cmd.data(), nullptr, nullptr, TRUE, 0,
                                        nullptr, nullptr, &si, &pi);
+        restart_error_ = ok ? 0 : GetLastError();   // before another call can change it
         SetEnvironmentVariableW(kRestartedFlag, nullptr);
-        if (!ok) {
-            warn("self-update: the new exe would not start (error " +
-                 std::to_string(GetLastError()) + ")");
-            return false;
-        }
+        if (!ok) return false;
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
         return true;
     }
 
+    unsigned long restart_error() override { return restart_error_; }
+
     void note(const std::string& line) override { std::printf("%s\n", line.c_str()); }
     void warn(const std::string& line) override { std::fprintf(stderr, "%s\n", line.c_str()); }
+
+private:
+    DWORD restart_error_ = 0;
 };
 
 } // namespace

@@ -5,6 +5,7 @@ closes.
 
 ## Unreleased
 
+- When a virus scanner blocks a launcher update, FFB Co-op.exe says so, and says that the old version is still running, instead of "the new exe would not start (error 225)". (#75)
 - Report a bug also takes your user and computer names out of logs written in Windows' ANSI code page (cp1252 on a Swedish or English PC). (#59)
 - FFB Co-op.exe starts They Are Billions co-op: put it next to `TheyAreBillions.exe` and it downloads the mod into `FFB Co-op\` and starts it, and updates it on every start. It needs v4, and v3 updates itself to v4 first. (#67)
 - FFB Co-op.exe is v4 (4.0.0), and v3 updates itself to it on its next start. New since v3: Report a bug sends your logs from the `FFB Co-op` folder, a download that stalls is finished from the mirror dl.ffbcoop.com, a signed file meant for another address or an old games.json is refused, and They Are Billions co-op is trusted, ready for when the game is added to the list. (#66)
