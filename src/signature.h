@@ -2,7 +2,7 @@
 // manifest (#21, docs/SPEC.md "Signatures").
 //
 // The sha256 values in those files catch a broken download, not a hostile
-// server: whoever controls coopmods.com could publish new bytes and a matching
+// server: whoever controls ffbcoop.com could publish new bytes and a matching
 // hash. So each file is signed offline, with a private key that is in no repo
 // and not on the server, and the launcher checks the signature against the
 // public keys compiled into it (src/trusted_keys.h) before it reads a byte of

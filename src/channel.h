@@ -50,11 +50,10 @@ const Channel& this_channel();
 
 // --- ffbcoop.com, then its mirror dl.ffbcoop.com (#35, #64; docs/SPEC.md "Server") --
 //
-// Every download comes from ffbcoop.com. A URL on the old name, coopmods.com
-// (www. and mewgenics. under it too), is fetched at its ffbcoop.com form: the
-// dev games.json still names coopmods.com/dev/ (docs/SPEC.md "Dev channel"),
-// and the server answers both names with the same files. coopmods.com itself
-// is never asked any more (#64).
+// Every download comes from ffbcoop.com: games.json and the manifests name it,
+// and a URL is fetched exactly as it is written. The exe knows no other name
+// for the server (#74: the table that turned the server's old name into
+// ffbcoop.com is gone, and with it the old name's text in the exe).
 //
 // When ffbcoop.com stalls on a file -- no data for kStallMs, before the first
 // byte or mid-transfer -- or does not answer at all, that one file is fetched
@@ -78,22 +77,17 @@ inline constexpr unsigned kStallMs = 15000;
 // port or a user name.
 std::string url_host(const std::string& url);
 
-// `url` on ffbcoop.com: a URL on coopmods.com, www.coopmods.com or
-// mewgenics.coopmods.com becomes the same path on ffbcoop.com, www.ffbcoop.com or
-// mewgenics.ffbcoop.com; anything else is returned as given.
-std::string ffbcoop_url(const std::string& url);
-
 // The same file on the mirror, or "" when the mirror does not serve it. The
 // mirror's folders are the ones its Caddyfile serves:
 //   https://ffbcoop.com/games.json, /games.json.sig, /launcher/<file>
 //       -> https://dl.ffbcoop.com/ffbcoop/<the same path>
 //   https://mewgenics.ffbcoop.com/update/<file>
 //       -> https://dl.ffbcoop.com/mewgenics/update/<file>
-// Taken from ffbcoop_url(url), so the coopmods.com forms map the same way.
-// Nothing under https://ffbcoop.com/dev/ has one.
+// Nothing under https://ffbcoop.com/dev/ has one, and no URL on a host other
+// than these two: the server's old name is such a host (#74).
 std::string mirror_url(const std::string& url);
 
-// The URLs to try for `url`, in order: ffbcoop_url(url), then mirror_url(url)
+// The URLs to try for `url`, in order: `url` as given, then mirror_url(url)
 // when there is one.
 std::vector<std::string> mirror_urls(const std::string& url);
 
@@ -110,7 +104,7 @@ std::string first_answer(const std::string& url,
 // --- the dev login ----------------------------------------------------------
 //
 // HTTP Basic with one fixed credential, "dev:<the shared password>", checked by
-// Caddy's basic_auth on ffbcoop.com/dev/* and coopmods.com/dev/* (site/README.md). The password is
+// Caddy's basic_auth on ffbcoop.com/dev/* (site/README.md). The password is
 // built into the dev exe only, from outside the repo (cmake/dev_password.cmake);
 // the public exe has none and sends nothing.
 
@@ -121,10 +115,10 @@ inline constexpr char kDevLoginUser[] = "dev";
 std::string base64(const std::string& bytes);
 
 // The header line to send with a GET of `url`: "Authorization: Basic <...>" when
-// the channel has a login prefix, ffbcoop_url(url) -- so a coopmods.com/dev/ URL
-// from the dev games.json carries it too -- starts with it, and `login` is a
-// "user:password" with a non-empty user; "" otherwise. Only an https prefix is
-// ever set, so a login never travels in the clear.
+// the channel has a login prefix, `url` starts with it exactly as written, and
+// `login` is a "user:password" with a non-empty user; "" otherwise. Only an
+// https prefix is ever set, so a login never travels in the clear, and no other
+// host ever gets it (#74: the dev games.json names ffbcoop.com/dev/ itself).
 std::string login_header(const Channel& ch, const std::string& login, const std::string& url);
 
 // The login the Windows downloaders send (WinHttpNet and the self-update):

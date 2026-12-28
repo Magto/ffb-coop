@@ -35,14 +35,6 @@ bool starts_with(const std::string& s, const char* prefix) {
 
 const char kHttps[] = "https://";
 
-// The old name and the name every download now uses (#35, #64): the same
-// server, the same files.
-const char* const kOldNames[][2] = {
-    {"coopmods.com", "ffbcoop.com"},
-    {"www.coopmods.com", "www.ffbcoop.com"},
-    {"mewgenics.coopmods.com", "mewgenics.ffbcoop.com"},
-};
-
 // What the mirror serves, as its Caddyfile's known paths: a URL that starts
 // with `from` (an exact file when it does not end in '/') is served at `to`
 // followed by the same rest (Magto/ffbcoop-server
@@ -80,20 +72,11 @@ std::string url_host(const std::string& url) {
     return host;
 }
 
-std::string ffbcoop_url(const std::string& url) {
-    const std::string host = url_host(url);
-    if (!host.empty())
-        for (const auto& name : kOldNames)
-            if (host == name[0]) return kHttps + std::string(name[1]) + url.substr(sizeof(kHttps) - 1 + host.size());
-    return url;
-}
-
 std::string mirror_url(const std::string& url) {
-    std::string u = ffbcoop_url(url);
-    const std::string host = url_host(u);
+    const std::string host = url_host(url);
     if (host.empty()) return std::string();
     // The scheme and host lowercased, as the table writes them; the path as given.
-    u = kHttps + host + u.substr(sizeof(kHttps) - 1 + host.size());
+    const std::string u = kHttps + host + url.substr(sizeof(kHttps) - 1 + host.size());
     const std::string path = u.substr(0, u.find_first_of("?#"));
     for (const auto& m : kMirrorPaths) {
         const std::string from(m.from);
@@ -105,7 +88,7 @@ std::string mirror_url(const std::string& url) {
 }
 
 std::vector<std::string> mirror_urls(const std::string& url) {
-    std::vector<std::string> urls{ffbcoop_url(url)};
+    std::vector<std::string> urls{url};
     const std::string mirror = mirror_url(url);
     if (!mirror.empty()) urls.push_back(mirror);
     return urls;
@@ -148,7 +131,7 @@ std::string base64(const std::string& bytes) {
 
 std::string login_header(const Channel& ch, const std::string& login, const std::string& url) {
     if (!ch.login_prefix || !starts_with(ch.login_prefix, "https://")) return std::string();
-    if (!starts_with(ffbcoop_url(url), ch.login_prefix)) return std::string();
+    if (!starts_with(url, ch.login_prefix)) return std::string();
     const std::size_t colon = login.find(':');
     if (colon == std::string::npos || colon == 0) return std::string();
     return "Authorization: Basic " + base64(login);
