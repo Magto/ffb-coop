@@ -3,7 +3,7 @@ launcher. No network and no VM: MpCmdRun's answers are what it printed in win11-
 
     python -m unittest discover -s tests -p "test_*.py"
 """
-import base64, contextlib, datetime, hashlib, io, json, os, stat, sys, tempfile, unittest
+import base64, contextlib, datetime, hashlib, io, json, os, re, signal, stat, sys, tempfile, time, unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
@@ -90,9 +90,11 @@ class ScanBytes(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "the scan is started from magto-mini; the stand-ins are shell scripts")
     def test_the_bytes_and_the_vm_script_reach_the_vm_and_a_lost_try_is_made_again(self):
-        # vmbook runs what follows its "--"; win11-ssh keeps what it gets and answers from the file for its try, if any.
+        # vmbook runs what follows its "--"; sftp keeps the file it is to send, in the name of the folder it goes to;
+        # win11-ssh keeps the command it gets and what is on its input, and answers from the file for its try, if any.
         # A try that hangs says "flagged" if it is left alone, so only one that was cut off can end clean.
         for tries, want in ((["", "good"], ds.CLEAN), (["hang", "good"], ds.CLEAN), (["bad", "good"], ds.FLAGGED),
+                            (["nosend", "good"], ds.CLEAN), (["hangsend", "good"], ds.CLEAN),
                             (["", "", "", "good"], ds.NOT_SCANNED)):
             with self.subTest(tries=tries), tempfile.TemporaryDirectory() as tmp:
                 def write(name, text):
@@ -108,14 +110,21 @@ class ScanBytes(unittest.TestCase):
                 write("n", "0")
                 write("vmbook", '#!/bin/sh\necho "$2" > "$FFB_VM_TOOLS/kind"\n'
                                 'while [ "$1" != -- ]; do shift; done; shift; exec "$@"\n')
-                write("win11-ssh", '#!/bin/sh\ncd "$FFB_VM_TOOLS"; n=$(($(cat n) + 1)); echo $n > n\n'
+                write("sftp", '#!/bin/sh\ncd "$FFB_VM_TOOLS"; n=$(($(cat n) + 1)); echo $n > n; t=$(cat try$n)\n'
+                              'printf "%s" "$*" > sftp_args; cat > batch; cat batch >> batches\n'
+                              '[ "$t" = nosend ] && exit 1\n'
+                              '[ "$t" = hangsend ] && { sh -c "sleep 4; echo > outlived"; exit 0; }\n'
+                              'cp "$(sed -n \'s/^put "\\([^"]*\\)" .*/\\1/p\' batch)" sent\n')
+                write("win11-ssh", '#!/bin/sh\ncd "$FFB_VM_TOOLS"; n=$(cat n); echo $n >> scans\n'
                                    'printf "%s" "$1" > cmd; cat > stdin; t=$(cat try$n)\n'
                                    '[ "$t" = hang ] && sleep 8 && t=bad\n[ -n "$t" ] && cat "$t"; exit 0\n')
                 # The time limit of a try is read in a child process, so a copy of the tool with a short one runs.
                 for name in ("defender_scan.py", "defender_scan.ps1"):
                     with open(os.path.join(os.path.dirname(ds.PS1), name), encoding="utf-8") as f:
-                        write(name, f.read().replace("TRIES, TRY_S = 3, 150", "TRIES, TRY_S = 3, 2"))
-                with mock.patch.dict(os.environ, {"FFB_VM_TOOLS": tmp}), mock.patch.object(ds, "VM_TOOLS", tmp), \
+                        write(name, f.read().replace("TRIES, TRY_S = 3, 150", "TRIES, TRY_S = 3, 2")
+                              .replace("SEND_S = 30", "SEND_S = 2"))
+                path = tmp + os.pathsep + os.environ["PATH"]
+                with mock.patch.dict(os.environ, {"FFB_VM_TOOLS": tmp, "PATH": path}), mock.patch.object(ds, "VM_TOOLS", tmp), \
                         mock.patch.object(ds, "__file__", os.path.join(tmp, "defender_scan.py")):
                     self.assertEqual(ds.scan_bytes(DATA)["verdict"], want)
 
@@ -123,15 +132,73 @@ class ScanBytes(unittest.TestCase):
                     with open(os.path.join(tmp, name)) as f:
                         return f.read()
                 self.assertEqual(int(read("n")), {ds.CLEAN: 2, ds.FLAGGED: 1, ds.NOT_SCANNED: 3}[want])
-                self.assertEqual(base64.b64decode(read("stdin")), DATA)
+                self.assertEqual(read("sent").encode("ascii"), DATA)
+                self.assertEqual(read("stdin"), "")   # what is sent there may never arrive whole (#86)
+                self.assertEqual(read("scans").split(), [str(n) for n, t in enumerate(tries[:int(read("n"))], 1)
+                                                         if "send" not in t])
+                self.assertEqual(read("sftp_args"), f"-q -b - -D {os.path.join(tmp, 'win11-ssh')} -s sftp")
+                folders = re.findall('^mkdir "/(C:/src/ffb-coop-scan-[0-9a-f]{32})"$', read("batches"), re.M)
+                self.assertEqual(len(set(folders)), int(read("n")))   # a new one each try: mkdir fails on an old one
+                folder = folders[-1]
+                self.assertIn(f'" "/{folder}/FFB Co-op.exe"', read("batch"))
                 self.assertEqual(read("kind").strip(), "--light")
                 script = base64.b64decode(read("cmd").split(" ")[-1]).decode("utf-16-le")
+                self.assertIn("$dir = '" + folder.replace("/", "\\") + "'\n", script)   # it scans where the file went
+                self.assertIn("$file = Join-Path $dir 'FFB Co-op.exe'\n", script)
+                if "hangsend" in tries:   # what sftp started ends with it
+                    time.sleep(3)
+                    self.assertFalse(os.path.exists(os.path.join(tmp, "outlived")))
                 code = [l for l in script.splitlines() if not l.lstrip().startswith("#")]   # comments name the flag too
                 scans = [l for l in code if "'-Scan'" in l]
                 self.assertEqual(len(scans), 2)   # the file and the control
                 for l in scans:
                     self.assertIn("'-DisableRemediation'", l)
                 self.assertTrue([l for l in code if "'-SignatureUpdate'" in l])
+
+
+@unittest.skipIf(os.name == "nt", "the scan is started from magto-mini; the stand-in is a shell script")
+class Stopped(unittest.TestCase):
+    def test_a_stopped_booking_leaves_no_copy_of_the_file_and_no_sftp(self):
+        for stop in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(stop=stop), tempfile.TemporaryDirectory() as tmp:
+                os.mkdir(os.path.join(tmp, "t"))
+                sftp = os.path.join(tmp, "sftp")
+                with open(sftp, "w") as f:
+                    f.write('#!/bin/sh\ncd "$FFB_VM_TOOLS"; { echo $$; ls "$TMPDIR"/*/; } > seen.new; mv seen.new seen\n'
+                            'exec sleep 20\n')
+                os.chmod(sftp, 0o755)
+                env = dict(os.environ, FFB_VM_TOOLS=tmp, TMPDIR=os.path.join(tmp, "t"),
+                           PATH=tmp + os.pathsep + os.environ["PATH"])
+                p = ds.subprocess.Popen([sys.executable, ds.__file__, "--booked"], stdin=ds.subprocess.PIPE, env=env)
+                p.stdin.write(base64.b64encode(DATA))
+                p.stdin.close()
+                seen, end = os.path.join(tmp, "seen"), time.monotonic() + 15
+                while not os.path.exists(seen) and time.monotonic() < end:
+                    time.sleep(0.05)
+                with open(seen) as f:
+                    pid, *names = f.read().split()
+                self.assertIn("launcher", names)   # the copy and sftp were there when the stop came
+                os.kill(int(pid), 0)
+                p.send_signal(stop)
+                self.assertEqual(p.wait(10), 128 + stop)
+                self.assertEqual(os.listdir(os.path.join(tmp, "t")), [])
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(int(pid), 0)
+
+
+class VmScripts(unittest.TestCase):
+    def test_no_script_reads_to_the_end_of_its_input_and_the_scan_reads_none(self):
+        # Windows' sshd does not always pass on the end, nor all of a big file, and the script waits for ever (#86).
+        to_the_end = re.compile(r"Console\]::(In\.ReadToEnd|OpenStandardInput)|\$input\b", re.I)
+        self.assertTrue(to_the_end.search("$bytes = [Convert]::FromBase64String([Console]::In.ReadToEnd())"))
+        scripts = {}
+        for name in os.listdir(os.path.dirname(ds.PS1)):
+            if name.endswith(".ps1"):
+                with open(os.path.join(os.path.dirname(ds.PS1), name), encoding="utf-8") as f:
+                    scripts[name] = f.read()
+        self.assertIn("Console]::In", scripts["vm_dev_build.ps1"])   # one line, the dev password
+        self.assertNotIn("Console]::In", scripts["defender_scan.ps1"])
+        self.assertEqual([n for n, text in scripts.items() if to_the_end.search(text)], [])
 
 
 class Live(unittest.TestCase):
