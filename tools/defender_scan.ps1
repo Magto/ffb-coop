@@ -1,8 +1,9 @@
-# defender_scan.ps1 -- runs in the win11-build VM, sent there by tools/defender_scan.py (#73). Reads one file as base64
-# on standard input, updates Defender's definitions, scans the file and reports what it saw as one line,
-# "FFBSCAN <json>". It judges nothing: scan_verdict in tools/defender_scan.py does.
+# defender_scan.ps1 -- runs in the win11-build VM, sent there by tools/defender_scan.py (#73), which has copied the file
+# into the folder that $dir names. Updates Defender's definitions, scans the file, reports what it saw as one
+# line, "FFBSCAN <json>", and deletes the folder. It judges nothing: scan_verdict in tools/defender_scan.py does.
+# It reads nothing from standard input: what is sent there sometimes stops coming halfway, for ever (#86).
 #
-# The file goes in a folder of its own under C:\src, which Defender's real-time protection skips (Martin, Ledung
+# The file is in a folder of its own under C:\src, which Defender's real-time protection skips (Martin, Ledung
 # question #3490 on magto-mini, 2026-12-28), so a flagged file is still there to scan. The scan needs
 # -DisableRemediation: without it Defender skips a file in an excluded folder too, and exits 0.
 #
@@ -11,7 +12,8 @@
 # script for the test file.
 $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
 $mp = Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe'
-$dir = 'C:\src\ffb-coop-scan-' + [guid]::NewGuid().ToString('N')
+$dir = '@DIR@'
+$file = Join-Path $dir 'FFB Co-op.exe'
 $r = [ordered]@{ error = ''; sha_before = ''; sha_after = ''; update_exit = $null; update_text = '';
                  scan_exit = $null; scan_text = ''; control_exit = $null; control_text = ''; definitions = '' }
 # A native command's stderr must not throw here: its exit code and text are the report.
@@ -21,10 +23,9 @@ function Invoke-Mp([string[]]$a) {
     @{ code = $LASTEXITCODE; text = $text }
 }
 try {
-    $bytes = [Convert]::FromBase64String([Console]::In.ReadToEnd())
-    New-Item -ItemType Directory $dir | Out-Null
-    $file = Join-Path $dir 'FFB Co-op.exe'
-    [IO.File]::WriteAllBytes($file, $bytes)
+    # What an earlier try left when it was cut off. A day old, so never the folder of a scan that is running.
+    Get-ChildItem C:\src -Directory -Filter 'ffb-coop-scan-*' | Where-Object LastWriteTime -lt (Get-Date).AddDays(-1) |
+        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
     $r.sha_before = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLower()
     foreach ($wait in 0, 20) {   # one more try: a definitions download fails now and then
         Start-Sleep -Seconds $wait
