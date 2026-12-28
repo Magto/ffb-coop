@@ -113,8 +113,10 @@ $unlisted = @($listErr | ForEach-Object { "$($_.TargetObject)" } | Sort-Object -
 $recentNames = @{}; foreach ($f in $recent) { $recentNames[$f.FullName] = 1 }
 $recent += @($whole | Where-Object { -not $recentNames.ContainsKey($_.FullName) })
 $found = @(Find-Holders $recent)
-$knownHolders = @($found | Where-Object { $_ -eq $known })   # the whole path, in any case, as Windows compares names
-$holders = @($found | Where-Object { $_ -ne $known })
+# The whole path, in any case, as Windows compares names. Not -eq: it skips invisible characters, so a look-alike passes.
+$isKnown = { [string]::Equals($_, $known, [StringComparison]::OrdinalIgnoreCase) }
+$knownHolders = @($found | Where-Object $isKnown)
+$holders = @($found | Where-Object { -not (& $isKnown) })
 Write-Output ("WHOLE {0} file(s) of any age under {1} are in the search too" -f $whole.Count, ($wholeRoots -join ', '))
 Write-Output ("SWEEP {0} file(s) written since {1:yyyy-MM-ddTHH:mm:ssZ} under {2}: {3} hold the password, {8} known, {4} unread, {5} over {6} MB skipped, {7} folder(s) unlisted" -f
               $recent.Count, $since, ($roots -join ', '), $holders.Count, $script:unread.Count, $script:skipped, ($maxBytes / 1MB), $unlisted.Count, $knownHolders.Count)

@@ -65,6 +65,7 @@ CASES = {
     "known": dict(files={KNOWN: PW}),
     "known_other_case": dict(files={r"home\.config\CoopMods\FFB-dev-password": PW}),
     "known_and_copies": dict(files={KNOWN: PW, **{c: "x " + PW for c in COPIES}}),
+    "look_alike": dict(files={KNOWN: PW, KNOWN + "\u00ad": PW}),   # the known name and an invisible soft hyphen
     "copies": dict(files={c: PW for c in COPIES}),
     "built": dict(files={KNOWN: PW, TREE + r"\a.obj": PW}, built=True),
     "built_blind": dict(files={KNOWN: PW, TREE + r"\a.obj": "nothing"}, built=True),
@@ -106,6 +107,10 @@ class Sweep(unittest.TestCase):
                 self.assertEqual(self.lines(name, "HOLDS"), sorted(COPIES))
                 self.assertEqual(len(self.lines(name, "KNOWN")), known)
                 self.assertIn(f": {len(COPIES)} hold the password,", self.runs[name][1])
+
+    def test_a_name_that_only_looks_like_the_known_one_fails(self):
+        self.check_exit("look_alike", 1)
+        self.assertEqual([len(self.lines("look_alike", w)) for w in ("HOLDS", "KNOWN")], [1, 1])
 
     def test_no_copy_at_all_passes(self):
         self.check_exit("nothing", 0)
