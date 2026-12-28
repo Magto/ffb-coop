@@ -12,47 +12,50 @@ $wt = 'C:\src\ffb-coop-release'
 $exe = "$wt\build\Release\FFB Co-op.exe"
 $bin = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin'
 
+# Plain text on standard output. Write-Host would also send every line as XML on ssh's error stream.
+function Say($text) { [Console]::Out.WriteLine($text) }
+
 function Build-Clean($n, $target) {
     if (Test-Path -LiteralPath $wt) {
         git -C $clone worktree remove --force $wt 2>&1 | Out-Host
         if (Test-Path -LiteralPath $wt) { Remove-Item -LiteralPath $wt -Recurse -Force }
-        if (Test-Path -LiteralPath $wt) { Write-Host "FAIL could not remove $wt"; exit 7 }
+        if (Test-Path -LiteralPath $wt) { Say "FAIL could not remove $wt"; exit 7 }
     }
     git -C $clone worktree prune 2>&1 | Out-Host
     git -C $clone worktree add -q --detach $wt $sha 2>&1 | Out-Host
-    if ($LASTEXITCODE -ne 0) { Write-Host "FAIL git worktree add $wt $sha (exit $LASTEXITCODE)"; exit 4 }
+    if ($LASTEXITCODE -ne 0) { Say "FAIL git worktree add $wt $sha (exit $LASTEXITCODE)"; exit 4 }
 
     & "$bin\cmake.exe" -S $wt -B "$wt\build" -A x64 2>&1 | Out-File "$wt\build-configure.log" -Encoding ascii
     $rc = $LASTEXITCODE
-    Write-Host "CONFIGURE $n exit=$rc"
+    Say "CONFIGURE $n exit=$rc"
     if ($rc -ne 0) { Get-Content "$wt\build-configure.log" -Tail 30 | Out-Host; exit $rc }
 
     & "$bin\cmake.exe" --build "$wt\build" --config Release --parallel 4 @target -- /nodeReuse:false /nologo /v:minimal 2>&1 |
         Out-File "$wt\build-build.log" -Encoding ascii
     $rc = $LASTEXITCODE
     $warnings = @(Select-String "$wt\build-build.log" -Pattern 'warning [A-Z]+\d+').Count
-    Write-Host "BUILD $n exit=$rc warnings=$warnings"
+    Say "BUILD $n exit=$rc warnings=$warnings"
     if ($rc -ne 0) { Get-Content "$wt\build-build.log" -Tail 40 | Out-Host; exit $rc }
-    if (-not (Test-Path -LiteralPath $exe)) { Write-Host "FAIL the build exited 0 but left no $exe"; exit 5 }
+    if (-not (Test-Path -LiteralPath $exe)) { Say "FAIL the build exited 0 but left no $exe"; exit 5 }
     $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLower()
-    Write-Host "BUILT $n at $([DateTime]::UtcNow.ToString('HH:mm:ss'))Z sha256 $hash"
+    Say "BUILT $n at $([DateTime]::UtcNow.ToString('HH:mm:ss'))Z sha256 $hash"
     return $hash
 }
 
 git -C $clone fetch -q origin 2>&1 | Out-Host
-if ($LASTEXITCODE -ne 0) { Write-Host "FAIL git fetch in $clone (exit $LASTEXITCODE)"; exit 4 }
+if ($LASTEXITCODE -ne 0) { Say "FAIL git fetch in $clone (exit $LASTEXITCODE)"; exit 4 }
 
 $first = Build-Clean 1 @('--target', 'ffb_coop')
 $second = Build-Clean 2 @()
-if ($first -ne $second) { Write-Host 'FAIL two builds of one commit gave two different files'; exit 10 }
+if ($first -ne $second) { Say 'FAIL two builds of one commit gave two different files'; exit 10 }
 
 & "$bin\ctest.exe" --test-dir "$wt\build" -C Release --output-on-failure 2>&1 | Out-File "$wt\build-ctest.log" -Encoding ascii
 $rc = $LASTEXITCODE
-Write-Host "CTEST exit=$rc"
+Say "CTEST exit=$rc"
 if ($rc -ne 0) { Get-Content "$wt\build-ctest.log" -Tail 60 | Out-Host; exit $rc }
-Get-Content "$wt\build-ctest.log" | Select-String 'tests passed' | ForEach-Object { Write-Host $_.Line }
+Get-Content "$wt\build-ctest.log" | Select-String 'tests passed' | ForEach-Object { Say $_.Line }
 
 $v = (Get-Item -LiteralPath $exe).VersionInfo
-Write-Host "VERSION FileVersion $($v.FileVersion) ProductVersion $($v.ProductVersion)"
-Write-Host "SHA256 $second"
+Say "VERSION FileVersion $($v.FileVersion) ProductVersion $($v.ProductVersion)"
+Say "SHA256 $second"
 exit 0
