@@ -133,7 +133,7 @@ under a minute when the VM is up), updates Defender's definitions there and scan
 proven clean scan passes: see the script's docstring for all it asks, among them that Defender catches the harmless
 EICAR test text in the same run. A flagged exe goes to Martin; no Defender exclusion is added to get past it (Martin,
 Ledung question #3490 on magto-mini, 2026-12-28). To scan a file by hand: `python3 tools/defender_scan.py FILE`. The dev
-exe is not scanned: it holds the dev password, of which the VM keeps no copy.
+exe is not scanned: it holds the dev password, and a dev build leaves no copy of that in the VM.
 
 ### The daily scan
 
@@ -173,7 +173,9 @@ input; the VM reads it into `FFB_DEV_PASSWORD` for the build step only and build
 as UTF-16 and as the generated header's `\xNN` escapes) in every file written under `C:\src`, the user profile and
 `C:\Windows\Temp` since the job began, and in every file of any age in its clone `C:\src\ffb-coop` and in the
 profile's `.config`; it first proves the search finds the password in the build tree, so a clean result means
-something. Any file still holding it fails the run, and so does a VM clock more than 5 minutes off the mini's. The
+something. Any file still holding it fails the run, and so does a VM clock more than 5 minutes off the mini's. One
+file is let through: the Mewgenics ship keeps its own copy in the profile's `.config\coopmods\ffb-dev-password`, and
+the search names that exact file as `KNOWN` (#88); a copy anywhere else, beside it too, still fails the run. The
 password never goes on a command line or into any output or log, and nothing but the build writes it in the VM: the
 build itself must put it into the generated header, the objects and the exe in the throwaway folder, which lives only
 for that job and is deleted before the search (deleted NTFS blocks are not overwritten). Files it cannot read (locked
