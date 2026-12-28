@@ -1,0 +1,194 @@
+"""Unit tests for tools/defender_scan.py (#73): what counts as a clean scan, and the daily scan of the published
+launcher. No network and no VM: MpCmdRun's answers are what it printed in win11-build on 2026-12-28.
+
+    python -m unittest discover -s tests -p "test_*.py"
+"""
+import base64, contextlib, datetime, hashlib, io, json, os, stat, sys, tempfile, unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+import defender_scan as ds  # noqa: E402
+import publish  # noqa: E402
+
+DATA = b"MZ the launcher"
+SHA = hashlib.sha256(DATA).hexdigest()
+NO_THREATS = "Scan starting...\nScan finished.\nScanning C:\\src\\x\\FFB Co-op.exe found no threats."
+SKIPPED = "Scan starting...\nScan finished.\nScanning C:\\src\\x\\FFB Co-op.exe was skipped."
+NO_FILE = "Scan starting...\nCmdTool: Failed with hr = 0x80508023."
+
+
+def threat(name):
+    return ("Scan starting...\nScan finished.\nScanning C:\\src\\x\\FFB Co-op.exe found 1 threats.\n\n"
+            "<===========================LIST OF DETECTED THREATS==========================>\n"
+            "----------------------------- Threat information ------------------------------\n"
+            f"Threat                  : {name}\nResources               : 1 total\n"
+            "    file                : C:\\src\\x\\FFB Co-op.exe\n")
+
+
+def report(**change):
+    return dict({"error": "", "sha_before": SHA, "sha_after": SHA, "update_exit": 0, "update_text": "",
+                 "scan_exit": 0, "scan_text": NO_THREATS, "definitions": "1.469.10.0",
+                 "control_exit": 2, "control_text": threat("Virus:DOS/EICAR_Test_File")}, **change)
+
+
+def answer(rep, rc=0):
+    return rc, "FFBSCAN " + json.dumps(rep) + "\nRELEASED 1 exit=0\n"
+
+
+class Verdict(unittest.TestCase):
+    def test_clean(self):
+        r = ds.scan_verdict(report(), SHA)
+        self.assertEqual((r["verdict"], r["sha256"], r["definitions"]), (ds.CLEAN, SHA, "1.469.10.0"))
+
+    def test_flagged_names_the_detection(self):
+        for change in ({}, {"update_exit": 2}, {"sha_after": ""}, {"error": "x"}):   # still a detection
+            with self.subTest(change=change):
+                r = ds.scan_verdict(report(scan_exit=2, scan_text=threat("Trojan:Win32/Yomal!rfn"), **change), SHA)
+                self.assertEqual((r["verdict"], r["detail"]), (ds.FLAGGED, "Trojan:Win32/Yomal!rfn"))
+
+    def test_flagged_without_a_name_is_still_flagged(self):
+        r = ds.scan_verdict(report(scan_exit=2, scan_text="Scanning x found 2 threats."), SHA)
+        self.assertEqual(r["verdict"], ds.FLAGGED)
+
+    def test_anything_short_of_a_proven_clean_scan_is_not_one(self):
+        self.assertEqual(ds.scan_verdict(report(), SHA)["verdict"], ds.CLEAN)
+        for change in ({"scan_text": SKIPPED},                        # exit 0: an excluded folder, no -DisableRemediation
+                       {"scan_exit": 2, "scan_text": NO_FILE},        # a wrong path: exit 2, as a detection has
+                       {"scan_exit": 2}, {"scan_text": ""}, {"scan_exit": None, "scan_text": None},
+                       {"update_exit": 2}, {"update_exit": None},
+                       {"sha_before": "0" * 64}, {"sha_after": "0" * 64}, {"sha_after": ""},
+                       {"error": "Access is denied"},
+                       {"control_exit": 0, "control_text": NO_THREATS}, {"control_text": None}):
+            with self.subTest(change=change):
+                r = ds.scan_verdict(report(**change), SHA)
+                self.assertEqual(r["verdict"], ds.NOT_SCANNED)
+                self.assertTrue(r["detail"])
+        self.assertEqual(ds.scan_verdict({}, SHA)["verdict"], ds.NOT_SCANNED)
+
+
+class ScanBytes(unittest.TestCase):
+    def scan(self, **kw):
+        with mock.patch.object(ds, "run_in_vm", **kw):
+            return ds.scan_bytes(DATA)
+
+    def test_the_vms_report_is_judged(self):
+        self.assertEqual(self.scan(return_value=answer(report()))["verdict"], ds.CLEAN)
+        r = self.scan(return_value=answer(report(scan_exit=2, scan_text=threat("Trojan:Win32/Yomal!rfn"))))
+        self.assertEqual((r["verdict"], r["detail"]), (ds.FLAGGED, "Trojan:Win32/Yomal!rfn"))
+
+    def test_no_report_is_not_scanned(self):
+        for kw in ({"side_effect": FileNotFoundError("vmbook")},
+                   {"side_effect": ds.subprocess.TimeoutExpired("vmbook", 1)},
+                   {"return_value": (70, "GAVEUP\n")}, {"return_value": (71, "VMFAIL 1\n")},
+                   {"return_value": (0, "")}, {"return_value": (0, "FFBSCAN {half\n")},
+                   {"return_value": answer(report(), rc=1)}):
+            with self.subTest(kw=kw):
+                r = self.scan(**kw)
+                self.assertEqual((r["verdict"], r["sha256"]), (ds.NOT_SCANNED, SHA))
+
+    @unittest.skipIf(os.name == "nt", "the scan is started from magto-mini; the stand-in vmbook is a shell script")
+    def test_the_bytes_and_the_vm_script_reach_the_booked_command(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "vmbook")
+            with open(os.path.join(tmp, "answer"), "w") as f:
+                f.write(answer(report())[1])
+            with open(path, "w") as f:
+                f.write(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{tmp}/args"\ncat > "{tmp}/stdin"\n'
+                        f'cat "{tmp}/answer"\n')
+            os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
+            with mock.patch.object(ds, "VM_TOOLS", tmp):
+                self.assertEqual(ds.scan_bytes(DATA)["verdict"], ds.CLEAN)
+            with open(os.path.join(tmp, "stdin")) as f:
+                self.assertEqual(base64.b64decode(f.read()), DATA)
+            with open(os.path.join(tmp, "args")) as f:
+                args = f.read().splitlines()
+        self.assertEqual(args[:2], ["run", "--light"])
+        script = base64.b64decode(args[-1].split(" ")[-1]).decode("utf-16-le")
+        self.assertIn("-DisableRemediation", script)
+        self.assertIn("-SignatureUpdate", script)
+
+
+class Live(unittest.TestCase):
+    """The daily scan: `now` is the clock, `vm` what the VM answers."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.vm = mock.Mock(return_value=answer(report()))
+        self.games = {"schema": 1, "launcher": {"version": "4.0.0", "url": publish.LAUNCHER_URL, "sha256": SHA,
+                                                "size": len(DATA)},
+                      "games": [{"id": "g", "name": "G", "exe": "G.exe", "steam_appid": 0, "launcher": "l.exe",
+                                 "manifest": "https://ffbcoop.com/g/manifest.json"}]}
+        self.fetch = mock.Mock(return_value=DATA)
+        for p in (mock.patch.object(ds, "STATE_DIR", os.path.join(self.tmp.name, "state")),
+                  mock.patch.object(ds, "run_in_vm", self.vm),
+                  mock.patch.object(publish, "fetch_live_games", lambda: self.games),
+                  mock.patch.object(publish, "fetch", self.fetch)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def main(self, *args, day=1):
+        out = io.StringIO()
+        now = datetime.datetime(2027, 1, day, 9, 0).astimezone()
+        with mock.patch.object(ds.datetime, "datetime", mock.Mock(now=lambda: now)), contextlib.redirect_stdout(out):
+            rc = ds.main(list(args))
+        return rc, out.getvalue()
+
+    def flag(self):
+        self.vm.return_value = answer(report(scan_exit=2, scan_text=threat("Trojan:Win32/Yomal!rfn")))
+
+    def test_clean_flagged_and_not_scanned_differ_in_exit_code_and_words(self):
+        rc, out = self.main("--live")
+        self.assertEqual(rc, 0)
+        self.assertIn("found no threats in the published launcher 4.0.0", out)
+        self.assertEqual(self.vm.call_args[0][0], DATA)
+        self.flag()
+        rc, out = self.main("--live")
+        self.assertEqual(rc, 1)
+        self.assertIn("Trojan:Win32/Yomal!rfn", out)
+        self.vm.return_value = (71, "")
+        rc, out = self.main("--live")
+        self.assertEqual(rc, 2)
+        self.assertIn("NOT SCANNED", out)
+        with open(os.path.join(ds.STATE_DIR, "log.jsonl")) as f:
+            self.assertEqual([json.loads(l)["verdict"] for l in f], [ds.CLEAN, ds.FLAGGED, ds.NOT_SCANNED])
+
+    def test_a_file_that_is_not_the_published_one_is_not_scanned(self):
+        for data in (b"other bytes", None):
+            self.fetch.return_value = data
+            self.assertEqual(self.main("--live")[0], 2)
+        self.games = None
+        self.assertEqual(self.main("--live")[0], 2)
+        self.vm.assert_not_called()
+
+    def test_if_due_scans_once_a_day(self):
+        for day, scans in ((1, 1), (1, 1), (2, 2), (2, 2)):
+            self.assertEqual(self.main("--live", "--if-due", day=day)[0], 0)
+            self.assertEqual(self.vm.call_count, scans)
+
+    def test_if_due_repeats_a_detection_and_retries_a_failed_scan(self):
+        self.vm.return_value = (71, "")
+        self.assertEqual(self.main("--live", "--if-due")[0], 2)
+        self.flag()
+        for _ in range(2):
+            rc, out = self.main("--live", "--if-due")
+            self.assertEqual(rc, 1)
+            self.assertIn("Trojan:Win32/Yomal!rfn", out)
+        self.assertEqual(self.vm.call_count, 2)
+
+    def test_status_says_when_the_daily_scan_has_stopped(self):
+        self.assertEqual(self.main("--status")[0], 2)
+        self.main("--live")
+        self.assertEqual(self.main("--status")[0], 0)
+        self.assertEqual(self.main("--status", day=2)[0], 2)
+        self.flag()
+        self.main("--live")
+        self.assertEqual(self.main("--status", day=2)[0], 1)   # an old detection is still one
+        self.assertEqual(self.vm.call_count, 2)
+        with open(os.path.join(ds.STATE_DIR, "last.json"), "w") as f:
+            f.write("{half")
+        self.assertEqual(self.main("--status")[0], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

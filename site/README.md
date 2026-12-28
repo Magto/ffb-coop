@@ -103,6 +103,8 @@ refuses, and uploads nothing, when:
 - the signing key is missing (a `--dry-run` only warns and writes no `.sig`), unreadable by its owner only,
   not 32 raw bytes, or not one of the keys in `src/trusted_keys.h`;
 - `https://coopmods.com/games.json.sig` answers the placeholder: the site block does not route it yet;
+- Microsoft Defender flags the exe, or could not scan it ("The Defender scan", below; a `--dry-run` refuses a flagged
+  exe too, and only warns when there was no scan);
 - the live games.json has a newer launcher version, or the **same version with different bytes** --
   installed launchers compare versions only, so a rebuilt exe needs a new version to reach anyone.
 
@@ -117,7 +119,31 @@ requires a `launcher` block and at least one game, so there is no valid empty pl
 launcher treats a 404 like an unreachable server.
 
 Tests: `python -m unittest discover -s tests -p "test_*.py"` (no network, no exe needed). CI runs them
-in the `doc-rules` check, and `ctest` runs them as `test_publish`.
+in the `doc-rules` check, and `ctest` runs them as `test_publish` and `test_defender_scan`.
+
+### The Defender scan (#73)
+
+Before it signs or uploads, a public publish sends the exe's bytes to the `win11-build` VM (a light `vmbook` booking,
+under a minute when the VM is up), updates Defender's definitions there and scans them (`tools/defender_scan.py`). Only a
+proven clean scan passes: see the script's docstring for all it asks, among them that Defender catches the harmless
+EICAR test text in the same run. A flagged exe goes to Martin; no Defender exclusion is added to get past it (Martin,
+Ledung question #3490 on magto-mini, 2026-12-28). To scan a file by hand: `python3 tools/defender_scan.py FILE`. The dev
+exe is not scanned: it holds the dev password, of which the VM keeps no copy.
+
+### The daily scan
+
+The published launcher is scanned again once a day with new definitions (Martin, Ledung question #3491 on magto-mini,
+2026-12-28: "a — Every day"), because Defender flagged 4.0.0 four days after it was published:
+
+```
+python3 tools/defender_scan.py --live --if-due   # scan it unless today's scan is done; say the result again if it is
+python3 tools/defender_scan.py --status          # the last result, no scan; exit 2 when there is none from today
+```
+
+Exit 0 is clean, 1 flagged (the detection is named), 2 not scanned. Results are kept in
+`/Volumes/dev/data/ffb-coop-launcher-scan/` (`last.json`, `log.jsonl`). It must be started from a Ledung session on
+magto-mini: macOS does not let a launchd job read `/Volumes/dev`, where this clone and `vmbook` are. Nothing in this
+repo starts it.
 
 ## The dev channel (#26)
 

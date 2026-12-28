@@ -202,6 +202,9 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME test_publish
              COMMAND ${Python3_EXECUTABLE} -m unittest discover -s tests -p test_publish.py
              WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+    add_test(NAME test_defender_scan   # #73: tools/defender_scan.py, which publish.py calls
+             COMMAND ${Python3_EXECUTABLE} -m unittest discover -s tests -p test_defender_scan.py
+             WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 else()
-    message(WARNING "no Python 3 found: test_publish (tools/publish.py) is not registered")
+    message(WARNING "no Python 3 found: test_publish and test_defender_scan are not registered")
 endif()
