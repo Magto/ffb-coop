@@ -91,6 +91,7 @@ class ScanBytes(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "the scan is started from magto-mini; the stand-ins are shell scripts")
     def test_the_bytes_and_the_vm_script_reach_the_vm_and_a_lost_try_is_made_again(self):
         # vmbook runs what follows its "--"; win11-ssh keeps what it gets and answers from the file for its try, if any.
+        # A try that hangs says "flagged" if it is left alone, so only one that was cut off can end clean.
         for tries, want in ((["", "good"], ds.CLEAN), (["hang", "good"], ds.CLEAN), (["bad", "good"], ds.FLAGGED),
                             (["", "", "", "good"], ds.NOT_SCANNED)):
             with self.subTest(tries=tries), tempfile.TemporaryDirectory() as tmp:
@@ -109,7 +110,7 @@ class ScanBytes(unittest.TestCase):
                                 'while [ "$1" != -- ]; do shift; done; shift; exec "$@"\n')
                 write("win11-ssh", '#!/bin/sh\ncd "$FFB_VM_TOOLS"; n=$(($(cat n) + 1)); echo $n > n\n'
                                    'printf "%s" "$1" > cmd; cat > stdin; t=$(cat try$n)\n'
-                                   '[ "$t" = hang ] && exec sleep 30\n[ -n "$t" ] && cat "$t"; exit 0\n')
+                                   '[ "$t" = hang ] && sleep 8 && t=bad\n[ -n "$t" ] && cat "$t"; exit 0\n')
                 # The time limit of a try is read in a child process, so a copy of the tool with a short one runs.
                 for name in ("defender_scan.py", "defender_scan.ps1"):
                     with open(os.path.join(os.path.dirname(ds.PS1), name), encoding="utf-8") as f:
