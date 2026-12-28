@@ -699,6 +699,9 @@ The console window's title is `FFB Co-op vN`; the first printed line stays `FFB 
   `res/brand/ffb.ico` (its #2523; the navy bunnycorn until #39, the blue-backed FFB icon until 2.0.3).
 - Windows only, MSVC via CMake, like mewgenics-coop; it builds in the `win11-build` VM on magto-mini
   (`BUILD_HOST` in `docs/agents/LEAD-CONFIG.md`, #48).
+- A release build is repeatable (#76): two builds of one commit with `tools/vm_release_build.sh`, always in the
+  VM folder `C:\src\ffb-coop-release`, give the same sha256. The exe holds a fingerprint of its content where
+  the build time would be. Another folder or another compiler version can give another file.
 
 ## Testing
 

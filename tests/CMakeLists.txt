@@ -55,6 +55,13 @@ add_executable(test_exe_text test_exe_text.cpp)
 target_compile_options(test_exe_text PRIVATE /W3)
 add_test(NAME ffb_coop_no_old_name COMMAND test_exe_text $<TARGET_FILE:ffb_coop>)
 
+# #76: the built exe carries no build time. test_exe_stamp reads the exe file and
+# fails unless the linker marked it as reproducible (/Brepro in CMakeLists.txt).
+add_executable(test_exe_stamp test_exe_stamp.cpp)
+target_compile_definitions(test_exe_stamp PRIVATE NOMINMAX)
+target_compile_options(test_exe_stamp PRIVATE /W3)
+add_test(NAME ffb_coop_no_build_time COMMAND test_exe_stamp $<TARGET_FILE:ffb_coop>)
+
 # games.json parser and the network file-name rule (#3). third_party/json.hpp is
 # nlohmann/json 3.12.0, the copy mewgenics-coop's loader uses.
 add_executable(test_games test_games.cpp ${CMAKE_SOURCE_DIR}/src/games.cpp ${CMAKE_SOURCE_DIR}/src/plain_name.cpp)
@@ -187,6 +194,8 @@ if(TARGET ffb_coop_dev)
         PROPERTIES ENVIRONMENT "FFB_COOP_OFFLINE=1" TIMEOUT 30)
     # #74: the dev exe holds no "coopmods.com" either (test_exe_text, above).
     add_test(NAME ffb_coop_dev_no_old_name COMMAND test_exe_text $<TARGET_FILE:ffb_coop_dev>)
+    # #76: nor a build time (test_exe_stamp, above).
+    add_test(NAME ffb_coop_dev_no_build_time COMMAND test_exe_stamp $<TARGET_FILE:ffb_coop_dev>)
 endif()
 
 # #26: cmake/dev_password.cmake -- where the dev exe's shared password is read
