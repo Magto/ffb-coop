@@ -59,6 +59,11 @@ function(ffb_coop_exe target output_name)
     target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
     target_compile_options(${target} PRIVATE /W3)
     target_include_directories(${target} PRIVATE src third_party)
+    # The same source built again in the same folder gives the same file (#76): the linker
+    # writes a fingerprint of the exe's content where it otherwise writes the build time.
+    # The folder still matters (its path is in names the compiler makes), so a release is
+    # built in one fixed folder by tools/vm_release_build.sh.
+    target_link_options(${target} PRIVATE /Brepro)
 endfunction()
 
 ffb_coop_exe(ffb_coop "FFB Co-op")

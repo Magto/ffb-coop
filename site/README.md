@@ -78,8 +78,12 @@ The publish runs on magto-mini, from this clone or a worktree of it, and signs t
 `~/.config/coopmods/signing.key`, which Martin puts there himself; no session copies a key. Homebrew's Python has no
 `cryptography`, so the publish runs with the venv `/Volumes/dev/venvs/ffb-coop-publish` (made with
 `python3 -m venv /Volumes/dev/venvs/ffb-coop-publish && /Volumes/dev/venvs/ffb-coop-publish/bin/pip install cryptography`).
-The exe comes from the `win11-build` VM: the plain build through `vmbook` (`BUILD_HOST` in
-`docs/agents/LEAD-CONFIG.md`), the dev exe through `tools/vm_dev_build.sh` (below, "The dev channel").
+The exe comes from the `win11-build` VM: the public exe through `tools/vm_release_build.sh [--commit <sha>]` (default
+`HEAD`, which must be on origin), the dev exe through `tools/vm_dev_build.sh` (below, "The dev channel").
+`tools/vm_release_build.sh` (#76) builds the commit twice from nothing in one fixed folder, `C:\src\ffb-coop-release`,
+fails if the two files differ or a test fails, and puts the exe in `build/Release/FFB Co-op.exe` here. To check a
+published exe against its source, run it on the release's commit and compare the sha256 (releases after 5.0.0; the VM's
+compiler must be the one that built it). It does not scan the exe for viruses.
 
 ```
 /Volumes/dev/venvs/ffb-coop-publish/bin/python tools/publish.py --release N --dry-run   # check everything, write site/games.json, upload nothing
