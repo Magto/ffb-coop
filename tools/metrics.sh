@@ -1,5 +1,11 @@
 #!/usr/bin/env bash
-# Process metrics. Run it weekly: tools/metrics.sh <owner/repo> [days]
+# Process metrics: tools/metrics.sh <owner/repo> [days]
+#
+# The window is the last <days> (default 7), or -- since v32, when METRICS_SINCE is set to
+# the UTC time of the previous metrics comment (YYYY-MM-DDTHH:MM:SSZ) -- exactly [METRICS_SINCE,
+# now), compared with the span of the same length before it. The lead runs metrics at most once
+# a day, so a fixed 7-day window would post overlapping weeks every day; METRICS_SINCE makes
+# consecutive comments tile the timeline instead. <days> is then ignored.
 #
 # Every number here is a `gh` query you can read in this file. Nothing comes from session
 # data, nothing is estimated. Where the API cannot answer, the number is `?` and the table
@@ -17,6 +23,14 @@
 #   BYDESIGN_LABEL                 default status/by-design
 #   READY_LABEL                    default status/ready
 #   ESCALATION_PATTERN             matched case-insensitively against branch and body
+#   TRACKER                        github (default) or azure-devops; unset, the TRACKER row of the
+#                                  cwd project's docs/agents/LEAD-CONFIG.md decides
+#
+# Since v83, with TRACKER azure-devops the same numbers come from Azure DevOps: `ado-read metrics`
+# (agent-workflow tools/lead, linked onto PATH) writes the three pulls below in
+# the shape gh gives them -- Azure Repos PRs with their threads, the work items, and the board read
+# through ADO_COLUMNS -- and everything after the pulls is the same jq. <owner/repo> is then only the
+# name printed (ADO_REPO); PROJECT_OWNER/PROJECT_NUMBER are not used. Run it from the project clone.
 set -u
 
 REPO="${1:-}"
@@ -26,6 +40,13 @@ if [ -z "$REPO" ]; then
     exit 2
 fi
 
+TRACKER="${TRACKER:-}"
+if [ -z "$TRACKER" ]; then
+    CFG="$(git rev-parse --show-toplevel 2>/dev/null)/docs/agents/LEAD-CONFIG.md"
+    TRACKER="$(sed -n 's/^| *`TRACKER` *| *`\([a-z-]*\)`.*/\1/p' "$CFG" 2>/dev/null | head -1)"
+fi
+[ "$TRACKER" = "azure-devops" ] || TRACKER=github
+
 PROJECT_OWNER="${PROJECT_OWNER:-}"
 PROJECT_NUMBER="${PROJECT_NUMBER:-}"
 STALE_HOURS="${STALE_HOURS:-24}"
@@ -34,7 +55,11 @@ BYDESIGN_LABEL="${BYDESIGN_LABEL:-status/by-design}"
 READY_LABEL="${READY_LABEL:-status/ready}"
 ESCALATION_PATTERN="${ESCALATION_PATTERN:-escalat}"
 
-command -v gh >/dev/null || { echo "metrics: gh is not on PATH" >&2; exit 2; }
+if [ "$TRACKER" = "azure-devops" ]; then
+    command -v ado-read >/dev/null || { echo "metrics: ado-read is not on PATH -- link agent-workflow's tools/lead/ado-read into ~/.local/bin" >&2; exit 2; }
+else
+    command -v gh >/dev/null || { echo "metrics: gh is not on PATH" >&2; exit 2; }
+fi
 command -v jq >/dev/null || { echo "metrics: jq is not on PATH" >&2; exit 2; }
 
 TMP="$(mktemp -d)"
@@ -52,6 +77,36 @@ NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 TODAY="$(date -u +%Y-%m-%d)"
 A_START="$(iso_ago "$DAYS")"                 # this window: [A_START, NOW)
 B_START="$(iso_ago $((DAYS * 2)))"           # the one before: [B_START, A_START)
+WINDOW="${DAYS}d"
+
+METRICS_SINCE="${METRICS_SINCE:-}"
+if [ -n "$METRICS_SINCE" ]; then             # since the last metrics comment
+    ISO_FMT='%Y-%m-%dT%H:%M:%SZ'
+    if ! printf '%s' "$METRICS_SINCE" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'; then
+        echo "metrics: METRICS_SINCE must be YYYY-MM-DDTHH:MM:SSZ (UTC), got '$METRICS_SINCE'" >&2
+        exit 2
+    fi
+    if date -u -v-1d +%Y >/dev/null 2>&1; then
+        SINCE_E="$(date -j -u -f "$ISO_FMT" "$METRICS_SINCE" +%s)" || exit 2
+    else
+        SINCE_E="$(date -u -d "$METRICS_SINCE" +%s)" || exit 2
+    fi
+    NOW_E="$(date -u +%s)"
+    SPAN=$((NOW_E - SINCE_E))
+    if [ "$SPAN" -le 0 ]; then
+        echo "metrics: METRICS_SINCE $METRICS_SINCE is not in the past" >&2
+        exit 2
+    fi
+    if date -u -v-1d +%Y >/dev/null 2>&1; then
+        NOW="$(date -u -r "$NOW_E" +"$ISO_FMT")"
+        B_START="$(date -u -r $((SINCE_E - SPAN)) +"$ISO_FMT")"
+    else
+        NOW="$(date -u -d "@$NOW_E" +"$ISO_FMT")"
+        B_START="$(date -u -d "@$((SINCE_E - SPAN))" +"$ISO_FMT")"
+    fi
+    A_START="$METRICS_SINCE"
+    WINDOW="$(( (SPAN + 1800) / 3600 ))h"
+fi
 STALE_BEFORE="$(iso_ago 0)"
 if date -u -v-1d +%Y >/dev/null 2>&1; then
     STALE_BEFORE="$(date -u -v-"$STALE_HOURS"H +%Y-%m-%dT%H:%M:%SZ)"
@@ -60,9 +115,14 @@ else
 fi
 
 # --- raw pulls ----------------------------------------------------------------------
+if [ "$TRACKER" = "azure-devops" ]; then
+    # prs.json, issues.json and board.json at once; each PR also carries its _ready_at/_ready_src.
+    ado-read metrics --since "$B_START" --out "$TMP" || exit 1
+else
 gh pr list -R "$REPO" --state all --limit 300 \
    --json number,title,body,state,createdAt,mergedAt,headRefName,closingIssuesReferences,comments,reviews \
    > "$TMP/prs.json" || exit 1
+fi
 
 # The PRs either window can touch: created or merged since B_START.
 jq -r --arg b "$B_START" '[.[] | select(.createdAt >= $b or (.mergedAt // "") >= $b)] | .[].number' \
@@ -82,7 +142,12 @@ while read -r N; do
     fi
 
     READY_AT=""; READY_SRC="none"; ISSUE_AT=""
-    if [ -n "$ISSUE" ]; then
+    if [ "$TRACKER" = "azure-devops" ]; then
+        # ado-read replayed the work item's updates: the last entry into the Ready column, or its creation.
+        READY_AT="$(printf '%s' "$PR" | jq -r '._ready_at // empty')"
+        READY_SRC="$(printf '%s' "$PR" | jq -r '._ready_src // "none"')"
+        : > "$TMP/inline.txt"            # inline comments are thread comments, already in .comments
+    elif [ -n "$ISSUE" ]; then
         gh api "repos/$REPO/issues/$ISSUE/timeline" --paginate \
             > "$TMP/tl.json" 2>/dev/null || echo '[]' > "$TMP/tl.json"
         READY_AT="$(jq -r --arg l "$READY_LABEL" \
@@ -95,8 +160,10 @@ while read -r N; do
         fi
     fi
 
+    if [ "$TRACKER" != "azure-devops" ]; then
     gh api "repos/$REPO/pulls/$N/comments" --paginate --jq '[.[].body] | join("\n")' \
         > "$TMP/inline.txt" 2>/dev/null || : > "$TMP/inline.txt"
+    fi
 
     printf '%s' "$PR" | jq \
         --rawfile inline "$TMP/inline.txt" \
@@ -156,14 +223,20 @@ done < "$TMP/window_prs.txt"
 jq -s '.' "$TMP/facts.ndjson" > "$TMP/facts.json"
 
 # --- issues -------------------------------------------------------------------------
+if [ "$TRACKER" != "azure-devops" ]; then    # ado-read wrote issues.json with the PRs
 gh issue list -R "$REPO" --state all --limit 500 \
    --json number,title,body,createdAt,closedAt,state,stateReason,labels,comments \
    > "$TMP/issues.json" || exit 1
+fi
 
 # --- board --------------------------------------------------------------------------
 BOARD_OK=0
+if [ "$TRACKER" = "azure-devops" ]; then
+    BOARD_OK=1                                # board.json: every work item, its column from ADO_COLUMNS
+else
 echo 'null' > "$TMP/board.json"
-if [ -n "$PROJECT_OWNER" ] && [ -n "$PROJECT_NUMBER" ]; then
+fi
+if [ "$TRACKER" != "azure-devops" ] && [ -n "$PROJECT_OWNER" ] && [ -n "$PROJECT_NUMBER" ]; then
     if gh api graphql -f owner="$PROJECT_OWNER" -F number="$PROJECT_NUMBER" -f query='
       query($owner:String!, $number:Int!) {
         user(login:$owner) { projectV2(number:$number) {
@@ -192,7 +265,7 @@ jq -n \
   --arg board_ok "$BOARD_OK" \
   --arg a "$A_START" --arg b "$B_START" --arg now "$NOW" --arg today "$TODAY" \
   --arg stale_before "$STALE_BEFORE" --arg stale_hours "$STALE_HOURS" \
-  --arg days "$DAYS" --arg repo "$REPO" \
+  --arg days "$DAYS" --arg window "$WINDOW" --arg repo "$REPO" \
   --arg triage "$TRIAGE_LABEL" --arg bydesign "$BYDESIGN_LABEL" \
   --slurpfile board_in "$TMP/board.json" '
   ($facts[0]) as $F | ($issues[0]) as $I |
@@ -256,19 +329,21 @@ jq -n \
            | select(((.content.updatedAt // .updatedAt)) < $stale_before) ] | length)
    else null end) as $stale_n |
   (if $board_ok == "1" and $board != null
-   then ($board.data.user.projectV2.items.totalCount > 100) else false end) as $board_trunc |
+   then ($board.data.user.projectV2.items.totalCount > ($board.data.user.projectV2.items.nodes | length))
+   else false end) as $board_trunc |
   ($board_trunc) as $board_trunc |
   (if $board_trunc then null else $stale_n end) as $stale_n |
   {a: $A, b: $B, triage: (if $board_trunc then null else $triage_n end),
    board_trunc: $board_trunc,
    triage_src: (if $board_ok == "1" and $board != null then "board" else "label" end),
-   stale: $stale_n, days: ($days | tonumber), repo: $repo, today: $today,
+   stale: $stale_n, days: ($days | tonumber), window: $window, repo: $repo, today: $today,
    window_a: $a, window_b: $b, now: $now, stale_hours: $stale_hours,
    board_ok: ($board_ok == "1")}
 ' > "$TMP/out.json"
 
 # --- print --------------------------------------------------------------------------
-jq -r '
+jq -r --arg tracker "$TRACKER" '
+  def src(g; a): if $tracker == "azure-devops" then a else g end;   # where a row counts from, per tracker
   def n(x): if x == null then "?" else (x | tostring) end;
   def one(x): if x == null then "?" else ((x * 10 | round) / 10 | tostring) end;
   def delta(cur; prev):
@@ -277,15 +352,15 @@ jq -r '
     elif (cur - prev) > 0 then "(+" + (((cur - prev) * 10 | round) / 10 | tostring) + ")"
     else "(−" + (((prev - cur) * 10 | round) / 10 | tostring) + ")" end;
   .a as $A | .b as $B |
-  "metrics \(.repo) · last \(.days) days (\(.window_a) → \(.now)) vs the \(.days) before",
+  "metrics \(.repo) · last \(.window) (\(.window_a) → \(.now)) vs the \(.window) before",
   "",
-  "| Number | last \(.days)d | prior \(.days)d | how it is counted |",
+  "| Number | last \(.window) | prior \(.window) | how it is counted |",
   "|---|---|---|---|",
-  "| PRs merged | \(n($A.merged)) | \(n($B.merged)) | `gh pr list` mergedAt in the window |",
+  "| PRs merged | \(n($A.merged)) | \(n($B.merged)) | \(src("`gh pr list` mergedAt in the window"; "Azure Repos PRs completed (closedDate) in the window")) |",
   "| PRs opened | \(n($A.opened)) | \(n($B.opened)) | createdAt in the window |",
-  "| Ready→merge median (h) | \(one($A.ready_median)) | \(one($B.ready_median)) | issue timeline `labeled status/ready` (\($A.ready_label_n) PRs); issue-open fallback (\($A.ready_fallback_n)); no linked issue = excluded |",
-  "| Review rounds / merged PR | \(one($A.rounds_avg)) | \(one($B.rounds_avg)) | review bodies headed `## … review` before the first **Approved** |",
-  "| PRs that needed escalation | \(n($A.escalated)) | \(n($B.escalated)) | branch, body, reviews or comments matching /escalat/i — session names are not in GitHub data and the process names no escalation session, so this is a floor, not a count |",
+  "| Ready→merge median (h) | \(one($A.ready_median)) | \(one($B.ready_median)) | \(src("issue timeline `labeled status/ready`"; "the linked work item'"'"'s updates, last entry into the Ready column")) (\($A.ready_label_n) PRs); issue-open fallback (\($A.ready_fallback_n)); no linked issue = excluded |",
+  "| Review rounds / merged PR | \(one($A.rounds_avg)) | \(one($B.rounds_avg)) | \(src("review bodies"; "PR thread comments")) headed `## … review` before the first **Approved** |",
+  "| PRs that needed escalation | \(n($A.escalated)) | \(n($B.escalated)) | branch, body, reviews or comments matching /escalat/i — session names are not in \(src("GitHub"; "Azure DevOps")) data and the process names no escalation session, so this is a floor, not a count |",
   "| Revert check caught (FAIL/COMPILE-FAIL) | \(n($A.revert_caught)) | \(n($B.revert_caught)) | `revert.result` in the `## Windows evidence` sentinel |",
   "| Revert check failed to fail (PASS) | \(n($A.revert_passed)) | \(n($B.revert_passed)) | same field, `PASS` — the case the process exists to catch |",
   "| Merged PRs with no revert verdict | \(n($A.revert_none)) | \(n($B.revert_none)) | no `## Windows evidence` comment (docs-only PRs are n/a) |",
@@ -293,15 +368,15 @@ jq -r '
   "| Evidence: CODE-ONLY | \(n($A.codeonly)) | \(n($B.codeonly)) | same line |",
   "| Evidence: NOT TESTED | \(n($A.nottested)) | \(n($B.nottested)) | same line |",
   "| Merged PRs with no Evidence: line | \(n($A.noevidence)) | \(n($B.noevidence)) | the line is process v20 and older PRs predate it |",
-  "| `rule:` tags (total / distinct) | \(n($A.rule_total)) / \(n($A.rule_distinct)) | \(n($B.rule_total)) / \(n($B.rule_distinct)) | review bodies, PR comments and inline comments; one tag counted once per PR, `rule: none` dropped |",
+  "| `rule:` tags (total / distinct) | \(n($A.rule_total)) / \(n($A.rule_distinct)) | \(n($B.rule_total)) / \(n($B.rule_distinct)) | \(src("review bodies, PR comments and inline comments"; "PR thread comments, inline ones included")); one tag counted once per PR, `rule: none` dropped |",
   "| `keep:` tags (total / distinct) | \(n($A.keep_total)) / \(n($A.keep_distinct)) | \(n($B.keep_total)) / \(n($B.keep_distinct)) | same sources, same dedupe |",
-  "| Proposals filed | \(n($A.proposals)) | \(n($B.proposals)) | issues labelled `rule-proposal` or `practice-proposal` |",
-  "| Issues filed / closed | \(n($A.issues_filed)) / \(n($A.issues_closed)) | \(n($B.issues_filed)) / \(n($B.issues_closed)) | `gh issue list` createdAt / closedAt |",
+  "| Proposals filed | \(n($A.proposals)) | \(n($B.proposals)) | \(src("issues labelled"; "work items tagged")) `rule-proposal` or `practice-proposal`; since v33 one miner digest per run |",
+  "| Issues filed / closed | \(n($A.issues_filed)) / \(n($A.issues_closed)) | \(n($B.issues_filed)) / \(n($B.issues_closed)) | \(src("`gh issue list` createdAt / closedAt"; "work items of ADO_WORK_ITEM_TYPES, CreatedDate / ClosedDate")) |",
   "| …closed as duplicate | \(n($A.issues_dup)) | \(n($B.issues_dup)) | a closing comment or the body saying `duplicate of #N` |",
-  "| …closed as by-design | \(n($A.issues_bydesign)) | \(n($B.issues_bydesign)) | the `status/by-design` label |",
+  "| …closed as by-design | \(n($A.issues_bydesign)) | \(n($B.issues_bydesign)) | the `status/by-design` \(src("label"; "tag")) |",
   "| `## Class` sections (of them, spilled) | \(n($A.class_sections)) / \(n($A.class_spilled)) | \(n($B.class_sections)) / \(n($B.class_spilled)) | a `## Class` heading; spilled = its Disposition says `filed as #N`, the only machine-readable sign the search found more than one occurrence |",
-  "| Triage size (now) | \(n(.triage)) | — | \(if .board_trunc then "? truncated — the board has more than the 100 items one query returns" elif .triage_src == "board" then "board Status = Triage" else "open issues labelled status/triage — PROJECT_OWNER/PROJECT_NUMBER not set, so the board was not read" end) |",
-  "| Stale cards (now) | \(n(.stale)) | — | \(if .board_trunc then "? truncated — more than 100 board items" elif .stale == null then "? board-unset — needs PROJECT_OWNER and PROJECT_NUMBER" else "board cards in Ready/In progress/Testing with nothing newer than \(.stale_hours) h; session liveness is not visible to the API, so a live worker on an old card counts as stale" end) |",
+  "| Triage size (now) | \(n(.triage)) | — | \(if .board_trunc then "? truncated — the board has more than the 100 items one query returns" elif .triage_src == "board" then src("board Status = Triage"; "work items in the Triage column of ADO_COLUMNS") else "open issues labelled status/triage — PROJECT_OWNER/PROJECT_NUMBER not set, so the board was not read" end) |",
+  "| Stale cards (now) | \(n(.stale)) | — | \(if .board_trunc then "? truncated — more than 100 board items" elif .stale == null then "? board-unset — needs PROJECT_OWNER and PROJECT_NUMBER" else src("board cards"; "work items") + " in Ready/In progress/Testing with nothing newer than \(.stale_hours) h; session liveness is not visible to the API, so a live worker on an old card counts as stale" end) |",
   "",
-  "metrics \(.today): merged \(n($A.merged)) \(delta($A.merged; $B.merged)) · rounds/PR \(one($A.rounds_avg)) \(delta($A.rounds_avg; $B.rounds_avg)) · Ready→merge median \(one($A.ready_median))h \(delta($A.ready_median; $B.ready_median)) · PROVEN \(n($A.proven))/CODE-ONLY \(n($A.codeonly))/NOT TESTED \(n($A.nottested)) · rule tags \(n($A.rule_total)) · keep tags \(n($A.keep_total)) · issues +\(n($A.issues_filed))/−\(n($A.issues_closed)) · stale \(n(.stale))"
+  "metrics \(.today): merged \(n($A.merged)) \(delta($A.merged; $B.merged)) · rounds/PR \(one($A.rounds_avg)) \(delta($A.rounds_avg; $B.rounds_avg)) · Ready→merge median \(one($A.ready_median))h \(delta($A.ready_median; $B.ready_median)) · PROVEN \(n($A.proven))/CODE-ONLY \(n($A.codeonly))/NOT TESTED \(n($A.nottested)) · rule tags \(n($A.rule_total)) · keep tags \(n($A.keep_total)) · issues +\(n($A.issues_filed))/−\(n($A.issues_closed)) · stale \(n(.stale)) · window \(.window)"
 ' "$TMP/out.json"
