@@ -12,7 +12,8 @@
 #      `python tools/publish.py --dev` finds it;
 #   3. always, built or not, sends tools/vm_dev_sweep.ps1 the same way: it deletes the worktree, then searches for the
 #      password in the VM's clone C:\src\ffb-coop and the profile's .config (every file, any age) and in the files
-#      written during the job under C:\src, the user profile and C:\Windows\Temp (exit 1 if one holds it). Files Windows
+#      written during the job under C:\src, the user profile and C:\Windows\Temp (exit 1 if one holds it, but for the
+#      Mewgenics ship's own .config\coopmods\ffb-dev-password, which it names as KNOWN, #88). Files Windows
 #      keeps locked, such as Windows and Teams caches, are named but not read; the rest of the VM's disk is not searched.
 #
 # The password is read from FFB_DEV_PASSWORD_FILE, else ~/.config/coopmods/ffb-dev-password: one line, mode 600. It
@@ -38,7 +39,7 @@ while [ $# -gt 0 ]; do
         --est) est=${2:?--est needs a value}; shift 2 ;;
         --who) who=${2:?--who needs a value}; shift 2 ;;
         --booked) booked=${2:?}; shift 2 ;;   # internal: already inside the vmbook booking, building this sha
-        -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
         *) die "unknown argument $1 (see --help)" ;;
     esac
 done

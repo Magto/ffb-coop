@@ -13,7 +13,9 @@
 #   2. Stops the compiler's helper processes started since @SINCE@ (they inherit the build's environment), then
 #      removes the worktree C:\src\ffb-coop-devbuild.
 #   3. Reads every file under C:\src, the user profile and C:\Windows\Temp written since @SINCE@, and every file of
-#      any age in the VM's clone C:\src\ffb-coop and in the profile's .config: any hit is exit 1.
+#      any age in the VM's clone C:\src\ffb-coop and in the profile's .config: any hit is exit 1, but for one file.
+#      The Mewgenics ship keeps the password in the profile's .config\coopmods\ffb-dev-password on purpose (#88): that
+#      exact path is named as KNOWN and not failed. A copy anywhere else is still HOLDS and exit 1.
 #      A file it cannot read (locked), a folder it cannot list and a file over 512 MB are counted and the first two
 #      named, not failed. @MACNOW@ is magto-mini's clock: a VM more than 5 minutes off it is exit 8, after the build tree is gone.
 $ErrorActionPreference = 'Continue'
@@ -24,6 +26,7 @@ $clone = 'C:\src\ffb-coop'
 $wt = 'C:\src\ffb-coop-devbuild'
 $roots = @('C:\src', $env:USERPROFILE, 'C:\Windows\Temp')
 $wholeRoots = @($clone, "$env:USERPROFILE\.config")
+$known = "$env:USERPROFILE\.config\coopmods\ffb-dev-password"   # the Mewgenics ship's own file (#88): never touched here
 $maxBytes = 512MB
 
 # The Mac's "since" means nothing if the VM's clock is far off: then files the build wrote could fall outside it.
@@ -109,10 +112,13 @@ $whole = @(foreach ($r in $wholeRoots) {
 $unlisted = @($listErr | ForEach-Object { "$($_.TargetObject)" } | Sort-Object -Unique)
 $recentNames = @{}; foreach ($f in $recent) { $recentNames[$f.FullName] = 1 }
 $recent += @($whole | Where-Object { -not $recentNames.ContainsKey($_.FullName) })
-$holders = @(Find-Holders $recent)
+$found = @(Find-Holders $recent)
+$knownHolders = @($found | Where-Object { $_ -eq $known })   # the whole path, in any case, as Windows compares names
+$holders = @($found | Where-Object { $_ -ne $known })
 Write-Output ("WHOLE {0} file(s) of any age under {1} are in the search too" -f $whole.Count, ($wholeRoots -join ', '))
-Write-Output ("SWEEP {0} file(s) written since {1:yyyy-MM-ddTHH:mm:ssZ} under {2}: {3} hold the password, {4} unread, {5} over {6} MB skipped, {7} folder(s) unlisted" -f
-              $recent.Count, $since, ($roots -join ', '), $holders.Count, $script:unread.Count, $script:skipped, ($maxBytes / 1MB), $unlisted.Count)
+Write-Output ("SWEEP {0} file(s) written since {1:yyyy-MM-ddTHH:mm:ssZ} under {2}: {3} hold the password, {8} known, {4} unread, {5} over {6} MB skipped, {7} folder(s) unlisted" -f
+              $recent.Count, $since, ($roots -join ', '), $holders.Count, $script:unread.Count, $script:skipped, ($maxBytes / 1MB), $unlisted.Count, $knownHolders.Count)
+foreach ($k in $knownHolders) { Write-Output "KNOWN $k holds the password: the Mewgenics ship's own file, not a leftover (#88)" }
 foreach ($h in $holders) { Write-Output "HOLDS $h" }
 foreach ($u in $script:unread) { Write-Output "UNREAD $u" }
 foreach ($u in $unlisted) { Write-Output "UNLISTED $u" }
