@@ -3,6 +3,7 @@
 One line per module changed, newest first: the date, the module, what it does differently now, and
 the PR.
 
+- 2026-12-28 · process tooling (`tools/metrics.sh`) · replaced with agent-workflow's current `templates/tools/metrics.sh`: with `METRICS_SINCE` set it counts from that time to now and compares with the same length before it, instead of always the last 7 days; the one-line summary ends with the window's length · PR for #78
 - 2026-12-24 · report (`src/report`) · `scrub_log` also looks for this PC's user profile folder, user name and computer names in its ANSI code page's bytes, so a log written in that code page is scrubbed; a name the code page cannot hold is skipped in that form · PR for #59
 - 2026-12-24 · publish (`site/games.json.in`) · the public games.json lists They Are Billions (`theyarebillions`, `TheyAreBillions.exe`, `FfbTab.Launcher.exe`, `steam_appid` 644930, as in the dev list) with its manifest at `https://tab.ffbcoop.com/update/manifest.json`; no code changes. Has not published · PR for #67
 - 2026-12-24 · version (`src/ffb_version.h`) · the public exe is 4.0.0 (v4) and the dev exe 4.0.1, dev build 1 of release 4; nothing else in the code changes · PR for #66
