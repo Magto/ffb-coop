@@ -363,6 +363,13 @@ int main() {
             CHECK(untouched(second));
             CHECK(second.warnings.size() == 2 && second.warnings[0] == in_place + c.end &&
                   second.warnings[1] == "self-update: could not put the new exe in place -- carrying on as 0.1.0");
+            // the new exe will not start, and the old one cannot be put back
+            MoveRefusedIo back(3, c.error);
+            back.restart_ok = false;
+            CHECK(self_update(block("0.2.0"), v(0, 1, 0), back) == SelfUpdateOutcome::Failed);
+            CHECK(back.warnings.size() == 2 && back.warnings[0] ==
+                  "self-update: could not move C:\\Games\\Mewgenics\\FFB Co-op.old.exe to "
+                  "C:\\Games\\Mewgenics\\FFB Co-op.exe" + c.end);
         }
     }
 
