@@ -80,6 +80,7 @@ class ScanBytes(unittest.TestCase):
     def test_no_report_is_not_scanned(self):
         for kw in ({"side_effect": FileNotFoundError("vmbook")},
                    {"side_effect": ds.subprocess.TimeoutExpired("vmbook", 1)},
+                   {"side_effect": ValueError("bad bytes")},
                    {"return_value": (70, "GAVEUP\n")}, {"return_value": (71, "VMFAIL 1\n")},
                    {"return_value": (0, "")}, {"return_value": (0, "FFBSCAN {half\n")},
                    {"return_value": answer(report(), rc=1)}):
@@ -105,8 +106,12 @@ class ScanBytes(unittest.TestCase):
                 args = f.read().splitlines()
         self.assertEqual(args[:2], ["run", "--light"])
         script = base64.b64decode(args[-1].split(" ")[-1]).decode("utf-16-le")
-        self.assertIn("-DisableRemediation", script)
-        self.assertIn("-SignatureUpdate", script)
+        code = [l for l in script.splitlines() if not l.lstrip().startswith("#")]   # the comments name the flag too
+        scans = [l for l in code if "'-Scan'" in l]
+        self.assertEqual(len(scans), 2)   # the file and the control
+        for l in scans:
+            self.assertIn("'-DisableRemediation'", l)
+        self.assertTrue([l for l in code if "'-SignatureUpdate'" in l])
 
 
 class Live(unittest.TestCase):
@@ -143,16 +148,16 @@ class Live(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertIn("found no threats in the published launcher 4.0.0", out)
         self.assertEqual(self.vm.call_args[0][0], DATA)
-        self.flag()
-        rc, out = self.main("--live")
-        self.assertEqual(rc, 1)
-        self.assertIn("Trojan:Win32/Yomal!rfn", out)
         self.vm.return_value = (71, "")
         rc, out = self.main("--live")
         self.assertEqual(rc, 2)
         self.assertIn("NOT SCANNED", out)
+        self.flag()
+        rc, out = self.main("--live")
+        self.assertEqual(rc, 1)
+        self.assertIn("Trojan:Win32/Yomal!rfn", out)
         with open(os.path.join(ds.STATE_DIR, "log.jsonl")) as f:
-            self.assertEqual([json.loads(l)["verdict"] for l in f], [ds.CLEAN, ds.FLAGGED, ds.NOT_SCANNED])
+            self.assertEqual([json.loads(l)["verdict"] for l in f], [ds.CLEAN, ds.NOT_SCANNED, ds.FLAGGED])
 
     def test_a_file_that_is_not_the_published_one_is_not_scanned(self):
         for data in (b"other bytes", None):
@@ -176,6 +181,42 @@ class Live(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertIn("Trojan:Win32/Yomal!rfn", out)
         self.assertEqual(self.vm.call_count, 2)
+
+    def test_a_failed_scan_does_not_hide_a_detection(self):
+        self.flag()
+        self.main("--live")
+        clean, failed = answer(report()), (71, "")
+        for day in (2, 3):
+            self.vm.return_value = failed
+            for args in (("--live", "--if-due"), ("--status",)):
+                rc, out = self.main(*args, day=day)
+                self.assertEqual(rc, 1)
+                self.assertIn("Trojan:Win32/Yomal!rfn", out)
+                self.assertIn("NOT SCANNED", out)
+        self.fetch.return_value = None   # nor one whose download failed
+        self.assertEqual(self.main("--live", day=3)[0], 1)
+        self.fetch.return_value = DATA
+        self.vm.return_value = clean
+        self.assertEqual(self.main("--live", day=3)[0], 0)
+        self.vm.return_value = failed
+        self.assertEqual(self.main("--live", day=4)[0], 2)
+
+    def test_if_due_scans_a_launcher_published_since(self):
+        self.flag()
+        self.assertEqual(self.main("--live", "--if-due")[0], 1)
+        new = b"MZ the next launcher"
+        self.games["launcher"].update(version="5.0.0", sha256=hashlib.sha256(new).hexdigest(), size=len(new))
+        self.fetch.return_value = new
+        self.vm.return_value = (71, "")
+        self.assertEqual(self.main("--live", "--if-due")[0], 2)   # the old one's detection is not the new one's
+        self.assertEqual(self.vm.call_args[0][0], new)
+
+    def test_a_crash_is_not_a_detection(self):
+        self.assertEqual(self.main(os.path.join(self.tmp.name, "no such file"))[0], 2)
+        with open(os.path.join(self.tmp.name, "file"), "w"):
+            pass
+        with mock.patch.object(ds, "STATE_DIR", os.path.join(self.tmp.name, "file")):
+            self.assertEqual(self.main("--live")[0], 2)
 
     def test_status_says_when_the_daily_scan_has_stopped(self):
         self.assertEqual(self.main("--status")[0], 2)

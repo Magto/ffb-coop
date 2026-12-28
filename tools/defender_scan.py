@@ -17,8 +17,10 @@ definitions update exited 0; MpCmdRun exited 0 and said "found no threats", and 
 same command caught the EICAR test text beside it, so a scanner that would call any file clean is not believed.
 
 --live fetches games.json and the launcher it names from ffbcoop.com as a player's launcher does, and keeps the result in
-STATE_DIR: last.json, and one line per scan in log.jsonl. --if-due scans only when no scan has completed today (local
-time), else repeats today's result with its exit code, so it can be run many times a day. Nothing here starts it: it is
+STATE_DIR: last.json, and one line per scan in log.jsonl. A detection stands, with exit 1, until a scan of that launcher is
+clean or another one is published: a later scan that could not run does not hide it. --if-due scans only when the launcher
+published now has no completed scan today (local time), else repeats today's result with its exit code, so it can be run
+many times a day. Nothing here starts it: it is
 run from a Ledung session, because a launchd job on magto-mini cannot read /Volumes/dev (site/README.md, "The daily scan").
 """
 import argparse, base64, datetime, hashlib, json, os, re, signal, subprocess, sys
@@ -82,7 +84,8 @@ def vm_command(who):
 
 def run_in_vm(data, who):
     """-> (exit code, stdout) of the booked scan. Raises OSError or subprocess.TimeoutExpired."""
-    p = subprocess.Popen(vm_command(who), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    p = subprocess.Popen(vm_command(who), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                         encoding="utf-8", errors="replace")
     try:
         out, _ = p.communicate(base64.b64encode(data).decode("ascii"), timeout=(MAX_WAIT_MIN + RUN_MIN) * 60)
     except BaseException:
@@ -97,7 +100,7 @@ def scan_bytes(data, who="defender-scan"):
     sha256 = hashlib.sha256(data).hexdigest()
     try:
         rc, out = run_in_vm(data, who)
-    except (OSError, subprocess.SubprocessError) as e:
+    except Exception as e:   # noqa: BLE001 -- whatever went wrong, the file is not scanned
         return result(NOT_SCANNED, f"the scan could not be started or did not finish: {type(e).__name__}", sha256)
     lines = [l for l in out.splitlines() if l.startswith("FFBSCAN ")]
     if rc != 0 or len(lines) != 1:
@@ -141,6 +144,12 @@ def scan_live(now):
         r = scan_bytes(data, "daily-scan")
         r["what"] = f"the published launcher {version}"
     r["at"] = now.isoformat(timespec="seconds")
+    before = last_live()
+    if r["verdict"] == NOT_SCANNED and before and r["sha256"] in ("", before["sha256"]):
+        stands = before["at"] + ": " + describe(before) if before["verdict"] == FLAGGED else before.get("stands")
+        if stands:
+            r["stands"] = stands
+            r["sha256"] = before["sha256"]
     os.makedirs(STATE_DIR, exist_ok=True)
     with open(os.path.join(STATE_DIR, "log.jsonl"), "a", encoding="utf-8") as f:
         f.write(json.dumps(r) + "\n")
@@ -161,12 +170,30 @@ def last_live():
         return None
 
 
+def live_sha256():
+    """The sha256 the live games.json names, or None when it cannot be read."""
+    import publish
+    try:
+        return publish.fetch_live_games()["launcher"]["sha256"].lower()
+    except Exception:   # noqa: BLE001 -- then today's result is repeated as it is
+        return None
+
+
 def done_today(r, now):
     """True when `r` is a scan that completed today. One that could not run is tried again."""
     return r is not None and r["verdict"] != NOT_SCANNED and r["at"][:10] == now.date().isoformat()
 
 
 def main(argv=None):
+    """run, with a crash as exit 2: Python's own exit code for one is 1, which here means a detection."""
+    try:
+        return run(argv)
+    except Exception as e:   # noqa: BLE001
+        print(f"NOT SCANNED: {type(e).__name__}: {e}")
+        return EXIT[NOT_SCANNED]
+
+
+def run(argv):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     what = ap.add_mutually_exclusive_group(required=True)
     what.add_argument("file", nargs="?", help="the file to scan")
@@ -183,7 +210,7 @@ def main(argv=None):
         r["what"] = a.file
     elif a.live:
         r = last_live() if a.if_due else None
-        if not done_today(r, now):
+        if not done_today(r, now) or live_sha256() not in (None, r["sha256"]):
             r = scan_live(now)
     else:
         r = last_live()
@@ -191,6 +218,9 @@ def main(argv=None):
             print(f"NOT SCANNED: no result in {STATE_DIR}")
             return EXIT[NOT_SCANNED]
     print((f"{r['at']}: " if "at" in r else "") + describe(r))
+    if r.get("stands"):
+        print(f"AN EARLIER DETECTION STANDS, {r['stands']}")
+        return EXIT[FLAGGED]
     if a.status and r["verdict"] == CLEAN and not done_today(r, now):
         print("NOT SCANNED today: the result above is an older one")
         return EXIT[NOT_SCANNED]
