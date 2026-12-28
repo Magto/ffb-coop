@@ -430,17 +430,20 @@ alone. The switch changes only the values in
 this table (`src/channel.cpp`) and the names and version in `src/ffb_version.h`; the flow, the signature check, the
 self-update and the package update are the same code.
 
-The dev games.json names its launcher and manifests on `coopmods.com/dev/`, not ffbcoop.com (#35, Martin 2026-10-24
-16:40: "We need the 2.0.1 mod launcher to be able to self update"): a dev exe up to 2.0.1 sends the dev password only
-to `https://coopmods.com/dev/`, and got HTTP 401 on the ffbcoop.com URL. A dev exe from 2.0.2 on fetches the
-ffbcoop.com form first, with the password, so both read the same file; from #64 on it fetches only the ffbcoop.com
-form.
+The dev games.json names its launcher and manifests under `https://ffbcoop.com/dev/` (#74), the one place a dev exe
+sends the dev password. Until #74 it named them on `coopmods.com/dev/` (#35, Martin 2026-10-24 16:40: "We need the
+2.0.1 mod launcher to be able to self update"), because a dev exe up to 2.0.1 sends the dev password only to
+`https://coopmods.com/dev/`. **#74 ends that: a dev exe up to 2.0.1 no longer updates itself.** It still reads the
+dev games.json under the old name, gets HTTP 401 on the launcher and on Mewgenics' manifest named in it, and starts
+what it has installed; it is replaced by hand with a newer `FFB Co-op - dev.exe`. A dev exe from 2.0.2 on sends the
+password to `https://ffbcoop.com/dev/` and updates as before. Martin, 17:11 2026-12-28 (lead pane on magto-mini, #74):
+"And I think we can remove coopmods.com from the exe (doubble check that with the relevant managers)".
 
 | | `FFB Co-op.exe` | `FFB Co-op - dev.exe` |
 |---|---|---|
 | games.json | `https://ffbcoop.com/games.json` | `https://ffbcoop.com/dev/games.json` |
-| Its own update | `https://ffbcoop.com/launcher/FFB%20Co-op.exe` | `https://coopmods.com/dev/launcher/FFB%20Co-op%20-%20dev.exe`, fetched on ffbcoop.com |
-| A game's manifest | whatever games.json names (Mewgenics: `https://mewgenics.ffbcoop.com/update/manifest.json`; They Are Billions: `https://tab.ffbcoop.com/update/manifest.json`) | whatever the dev games.json names (Mewgenics: `https://coopmods.com/dev/mewgenics/manifest.json`, fetched on ffbcoop.com) |
+| Its own update | `https://ffbcoop.com/launcher/FFB%20Co-op.exe` | `https://ffbcoop.com/dev/launcher/FFB%20Co-op%20-%20dev.exe` |
+| A game's manifest | whatever games.json names (Mewgenics: `https://mewgenics.ffbcoop.com/update/manifest.json`; They Are Billions: `https://tab.ffbcoop.com/update/manifest.json`) | whatever the dev games.json names (Mewgenics: `https://ffbcoop.com/dev/mewgenics/manifest.json`) |
 | Package folder | `<game folder>\FFB Co-op\` | `<game folder>\FFB Co-op dev\` |
 | Password | none | the shared dev password, below |
 | Version | `N.0.0` (vN) | `N.0.D`: dev build D, D at least 1 (`FFB_DEV_BUILD`) |
@@ -453,8 +456,8 @@ game folder, beside `FFB Co-op\`, as the issue's first Done bullet puts it. The 
 `FFB Co-op dev\` (the package and the kept games.json and manifest.json) and its own
 `FFB Co-op - dev.exe.new` / `FFB Co-op - dev.old.exe` during a self-update. It never reads or writes `FFB Co-op\`:
 offline with only the public package installed it says it is not installed rather than start the public one. The
-public exe never fetches a URL under `https://ffbcoop.com/dev/` (or `https://coopmods.com/dev/`) and never reads `FFB Co-op dev\`;
-`tools/publish.py` refuses a public games.json that points under `/dev/`.
+public exe never fetches a URL under `https://ffbcoop.com/dev/` and never reads `FFB Co-op dev\`;
+`tools/publish.py` refuses a public games.json that points under `/dev/`, and one that names coopmods.com at all (#74).
 
 ### The same rules
 
@@ -484,8 +487,9 @@ checked by the server for /dev/." This replaced the per-person login first propo
   time, #52) into a header in the build tree; with none, the
   build fails rather than make a dev exe with no credential. Only a dev build (`-DFFB_BUILD_DEV=ON`) reads it; the
   plain build and the public exe have no password at all.
-- **Every fetch** of a URL that starts with `https://ffbcoop.com/dev/` or `https://coopmods.com/dev/` carries
-  `Authorization: Basic …`, and only those: never the public URLs, never another host, never plain http, and never through a redirect.
+- **Every fetch** of a URL that starts with `https://ffbcoop.com/dev/`, exactly as written, carries
+  `Authorization: Basic …`, and only those: never the public URLs, never another host -- `https://coopmods.com/dev/`,
+  the same folder under the server's old name, included (#74) -- never plain http, and never through a redirect.
 - **A refused password** (games.json answers HTTP 401): the installed dev package starts with `ffbcoop.com refused
   the dev password (HTTP 401) -- starting the installed version.`, or the not-installed screen with that prefix.
 - **What it costs:** the password sits in every copy of the dev exe, so anyone holding the exe can read it out.
@@ -651,12 +655,17 @@ Added by #35. Some players' ISPs block the name coopmods.com (a player could onl
 co-op fine without one), so FFB Co-op.exe moved to ffbcoop.com: Martin, 2026-10-24 12:29, "please look into doing
 that". The one server answers to both names with the same files, the same `/dev/` password and the same handlers:
 `ffbcoop.com`, `www.ffbcoop.com` and `mewgenics.ffbcoop.com` beside `coopmods.com`, `www.coopmods.com` and
-`mewgenics.coopmods.com`. coopmods.com keeps serving, because launchers 1.0.0 and older read it.
+`mewgenics.coopmods.com`. coopmods.com keeps serving, because launchers 1.0.0 and older and Mewgenics mod versions
+up to v125 read it (#74).
 
-- **Every fetch goes to ffbcoop.com.** A URL on either name -- in the code, in games.json or in a manifest -- is
-  fetched from its ffbcoop.com form. coopmods.com itself is no longer asked (#64: Martin, 2026-12-20 20:50, Ledung
-  question #2886, "Drop it: ffbcoop.com, then dl.ffbcoop.com"); the dev games.json still names `coopmods.com/dev/`,
-  and those URLs are fetched at `ffbcoop.com/dev/`. A URL on any other host is fetched as it is.
+- **The exe knows ffbcoop.com only (#74).** A URL -- in the code, in games.json or in a manifest -- is fetched
+  exactly as written. From #35 the exe carried a table that turned a URL on the old name into its ffbcoop.com form,
+  and from #64 it asked coopmods.com itself no more (Martin, 2026-12-20 20:50, Ledung question #2886, "Drop it:
+  ffbcoop.com, then dl.ffbcoop.com"). #74 removed the table: neither `FFB Co-op.exe` nor `FFB Co-op - dev.exe` holds
+  the text "coopmods.com" (`tests/test_exe_text.cpp` reads both built files and fails when one does), a URL on that
+  name is any other host's -- asked as written, with no mirror and no dev password -- and no list we publish names it:
+  `tools/publish.py` refuses a games.json or a dev manifest that would hold the text. The public lists named only
+  ffbcoop.com hosts already; the dev games.json moved with #74 ([Dev channel](#dev-channel)).
 - **The download mirror, `dl.ffbcoop.com`** (#64, option C of the Russian-download design; the mirror itself is
   Magto/ffbcoop-server `modules/download-mirror`). When ffbcoop.com stalls on a file -- **no data for 15 s at any
   point of it, before the first byte or mid-transfer** -- or does not answer at all, that one file is fetched again,
@@ -692,6 +701,9 @@ The console window's title is `FFB Co-op vN`; the first printed line stays `FFB 
   `res/brand/ffb.ico` (its #2523; the navy bunnycorn until #39, the blue-backed FFB icon until 2.0.3).
 - Windows only, MSVC via CMake, like mewgenics-coop; it builds in the `win11-build` VM on magto-mini
   (`BUILD_HOST` in `docs/agents/LEAD-CONFIG.md`, #48).
+- A release build is repeatable (#76): two builds of one commit with `tools/vm_release_build.sh`, always in the
+  VM folder `C:\src\ffb-coop-release`, give the same sha256. The exe holds a fingerprint of its content where
+  the build time would be. Another folder or another compiler version can give another file.
 
 ## Testing
 

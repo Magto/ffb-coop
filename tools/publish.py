@@ -43,18 +43,25 @@ Everything it writes on the server is under /opt/downloads/ffb-coop-site/dev/, s
 the dev password; it never touches a public file (dev_put refuses any other path). The same gates, the same signing key,
 the same version rules against the live dev games.json (read over ssh: publishing needs no password). The exe must be a
 dev version MAJOR.0.D with D >= 1, which no release exe ever is; --release is refused with --dev. The games list is
-site/dev-games.json.in. --package writes a manifest for every file in DIR (all required except --optional ones),
-signs it and uploads it to coopmods.com/dev/<GAME_ID>/; that game's manifest in dev-games.json.in must be that URL.
+site/dev-games.json.in. --no-exe keeps the dev exe that is live (its version, sha256 and size as the live dev
+games.json says them) and uploads no exe: with --package it publishes a package, and alone the games list, when
+site/dev-games.json.in has changed (#74; refused when the list would be the live one again).
+--package writes a manifest for every file in DIR (all required except --optional ones),
+signs it and uploads it to ffbcoop.com/dev/<GAME_ID>/; that game's manifest in dev-games.json.in must be that URL.
 The dev games.json says "signed_as": "dev games.json", a dev manifest "<GAME_ID> manifest" (#23). Step 4's live-manifest
 check runs on every listed manifest this publish does not write itself: a /dev/ one read with FFB_DEV_PASSWORD, and
 without it only named in a warning.
 Before uploading it checks that ffbcoop.com/dev/games.json answers 401 without a login, so nothing goes up while
 the gate is not deployed; afterwards, that every published URL still does.
 
-Every URL it writes and checks is on ffbcoop.com (#35), except in the dev games.json: its launcher and manifest URLs
-are on coopmods.com/dev/, the only place a dev exe up to 2.0.1 sends the dev password; a dev exe from 2.0.2 on tries
-their ffbcoop.com twins first. coopmods.com is the same server under its old name and keeps serving the same files,
-because 1.0.0 launchers read it; a launcher from #35 on falls back to it on its own.
+Every URL it writes is on ffbcoop.com (#35), in the dev games.json too (#74): its launcher and manifest URLs are under
+ffbcoop.com/dev/, the only place a dev exe sends the dev password. No list it publishes names coopmods.com, the same
+server under its old name: a launcher from #74 on does not know that name, fetches a URL exactly as written and sends
+no dev password there, so a games.json or a dev manifest that would hold the text "coopmods.com" is refused. The server
+keeps answering to the old name for launchers up to 1.0.0 and mod versions that read it, so after a dev publish the
+no-login check still covers both names. A dev exe up to 2.0.1 sends the dev password to coopmods.com/dev/ only: it
+still reads the dev games.json there, gets 401 on the launcher and on every manifest under ffbcoop.com/dev/, and no
+longer updates itself (docs/SPEC.md, "Dev channel").
 """
 import argparse, base64, hashlib, json, os, re, struct, subprocess, sys, tempfile, urllib.error, urllib.request
 
@@ -65,7 +72,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOST = "root@89.167.37.21"
 REMOTE = "/opt/downloads/ffb-coop-site"      # /downloads/ffb-coop-site in the caddy container
 URL = "https://ffbcoop.com"
-OLD_URL = "https://coopmods.com"             # the same server under its old name (#35)
+OLD_NAME = "coopmods.com"                    # the same server under its old name (#35): in no list we publish (#74)
+OLD_URL = "https://" + OLD_NAME              # still answers, so the dev gate is checked there too
 EXE_NAME = "FFB Co-op.exe"
 LAUNCHER_URL = f"{URL}/launcher/FFB%20Co-op.exe"
 GAMES_URL = f"{URL}/games.json"
@@ -78,14 +86,13 @@ GAMES_SIGNED_AS = signing.games_json_signed_as("public")   # "games.json" (#23)
 
 # The dev channel (#26): one folder on the server, one URL prefix behind the shared dev password.
 DEV_REMOTE = REMOTE + "/dev"
-# The URLs written into the dev games.json stay on coopmods.com (#35): a dev exe up to 2.0.1 sends the dev password
-# only to https://coopmods.com/dev/, so a launcher or manifest URL on ffbcoop.com answers it 401 and it can never
-# self-update. From 2.0.2 on the exe tries the ffbcoop.com twin of these URLs first, with the password, on its own.
-DEV_URL = OLD_URL + "/dev"
+# The URLs written into the dev games.json are on ffbcoop.com (#74): a dev exe from 2.0.2 on sends the dev password
+# to https://ffbcoop.com/dev/, and from #74 on to nothing else -- it fetches a URL exactly as written, so one on the
+# server's old name answers it 401. A dev exe up to 2.0.1 sends the password to the old name only and stops updating.
+DEV_URL = URL + "/dev"
 DEV_EXE_NAME = "FFB Co-op - dev.exe"
 DEV_LAUNCHER_URL = f"{DEV_URL}/launcher/FFB%20Co-op%20-%20dev.exe"
-DEV_GAMES_URL = f"{URL}/dev/games.json"            # what a dev exe from 2.0.2 on reads first
-DEV_OLD_GAMES_URL = f"{OLD_URL}/dev/games.json"    # what a dev exe up to 2.0.1 reads
+DEV_GAMES_URL = f"{DEV_URL}/games.json"            # what a dev exe from 2.0.2 on reads
 DEV_SIG_URL = DEV_GAMES_URL + signing.SIG_SUFFIX
 DEV_DEFAULT_EXE = os.path.join(REPO, "build", "Release", DEV_EXE_NAME)
 DEV_GAMES_IN = os.path.join(REPO, "site", "dev-games.json.in")
@@ -266,7 +273,18 @@ def build_games_json(games_in, exe_bytes=None, launcher=None, signed_as=GAMES_SI
     problems = validate_games_json(doc)
     if problems:
         raise Refused("games.json would be invalid:\n  " + "\n  ".join(problems))
+    check_no_old_name(dumps(doc), "games.json")
     return doc
+
+
+def check_no_old_name(text, what):
+    """No list we publish names coopmods.com, the server's old name (#74). `text` is the file as it would go up.
+    A launcher from #74 on fetches a URL exactly as written -- no ffbcoop.com form of it, no mirror, no dev
+    password -- so the old name in a list is a download that stops working the day that name does, and a dev file
+    behind it is one no dev exe can read."""
+    if OLD_NAME in text.lower():
+        raise Refused(f"{what} would name {OLD_NAME}, the server's old name, which no list we publish may (#74): "
+                      f"write the URL on ffbcoop.com -- {URL}/dev/... on the dev channel")
 
 
 def check_against_live(new, live):
@@ -283,8 +301,8 @@ def check_against_live(new, live):
 
 
 def under_dev(url):
-    """On the dev channel under either name of the server (#35)."""
-    return isinstance(url, str) and url.startswith((URL + "/dev/", OLD_URL + "/dev/"))
+    """On the dev channel: under https://ffbcoop.com/dev/, where a dev exe sends the dev password (#74)."""
+    return isinstance(url, str) and url.startswith(DEV_URL + "/")
 
 
 def check_no_dev_urls(doc):
@@ -338,7 +356,9 @@ def build_package_manifest(game_id, folder, version, optional=()):
     missing = [o for o in optional if o not in [f["name"] for f in files]]
     if missing:
         raise Refused(f"--optional names a file that is not in {folder}: {', '.join(missing)}")
-    return {"signed_as": signing.manifest_signed_as(game_id), "version": version, "files": files}
+    manifest = {"signed_as": signing.manifest_signed_as(game_id), "version": version, "files": files}
+    check_no_old_name(dumps(manifest), f"{game_id}'s manifest")
+    return manifest
 
 
 # ---- the network -----------------------------------------------------------------------------------
@@ -608,7 +628,8 @@ def fetch_live_dev_games():
 
 
 def both_names(url):
-    """-> `url` under ffbcoop.com and under coopmods.com, in that order: the server answers to both (#35)."""
+    """-> `url` under ffbcoop.com and under coopmods.com, in that order: the server answers to both (#35), so a dev
+    file must be behind the gate under both, though no list names the old one (#74)."""
     for a, b in ((URL + "/", OLD_URL + "/"), (OLD_URL + "/", URL + "/")):
         if url.startswith(a):
             rest = url[len(a):]
@@ -619,18 +640,18 @@ def both_names(url):
 def verify_dev_live(urls, games_text):
     """After a dev publish: every published URL still answers 401 without a login on both names of the server
     (nothing went public), and, with FFB_DEV_PASSWORD set, games.json answers the published bytes with the dev
-    credential on both names."""
+    credential at ffbcoop.com/dev/ -- the one place the password is sent, here as in the dev exe (#74)."""
     for url in [u for url in urls for u in both_names(url)]:
         code, _ = http_status(url)
         if code != 401:
             raise Refused(f"{url} answered HTTP {code} without a login -- the dev gate is not covering it")
     password = os.environ.get(DEV_PASSWORD_ENV, "").strip()
     if password:
-        for url in (DEV_GAMES_URL, DEV_OLD_GAMES_URL):
-            code, body = http_status(url, login=f"{DEV_LOGIN_USER}:{password}")
-            if code != 200 or body != games_text.encode("utf-8"):
-                raise Refused(f"{url} with {DEV_PASSWORD_ENV} does not answer the published games.json (HTTP {code})")
-            print(f"verified with the dev password: {url}")
+        url = DEV_GAMES_URL
+        code, body = http_status(url, login=f"{DEV_LOGIN_USER}:{password}")
+        if code != 200 or body != games_text.encode("utf-8"):
+            raise Refused(f"{url} with {DEV_PASSWORD_ENV} does not answer the published games.json (HTTP {code})")
+        print(f"verified with the dev password: {url}")
     else:
         print(f"{DEV_PASSWORD_ENV} not set: the dev files were checked by sha256 on the server, not read back over https")
 
@@ -677,8 +698,6 @@ def publish_dev(a):
         raise Refused("--package needs --package-version")
     if a.optional and not packages:
         raise Refused("--optional without --package")
-    if a.no_exe and not packages:
-        raise Refused("--no-exe and no --package: nothing to publish")
     run_gates(a.dry_run)
     with open(a.games_in, encoding="utf-8") as f:
         games_in = json.load(f)
@@ -695,7 +714,8 @@ def publish_dev(a):
     if a.no_exe:
         if not isinstance(live, dict) or validate_games_json(live):
             raise Refused("--no-exe keeps the live dev launcher, and there is no valid live dev games.json")
-        # The same file on the server, at the URL every dev exe sends the password to (#35).
+        # The same file on the server, at the URL a dev exe sends the password to: a live list from before #74
+        # names it under the server's old name, and this one must not.
         launcher = dict(live["launcher"], url=DEV_LAUNCHER_URL)
     else:
         if not os.path.exists(a.exe):
@@ -710,10 +730,13 @@ def publish_dev(a):
         if a.version and a.version != launcher["version"]:
             raise Refused(f"--version {a.version} but the exe says {launcher['version']}")
     doc = build_games_json(games_in, launcher=launcher, signed_as=DEV_GAMES_SIGNED_AS)
-    if not doc["launcher"]["url"].startswith(DEV_URL + "/"):
-        raise Refused(f"the dev launcher URL {doc['launcher']['url']} is not under {DEV_URL}/ -- a dev exe up to "
-                      "2.0.1 sends the dev password nowhere else (#35)")
+    if not under_dev(doc["launcher"]["url"]):
+        raise Refused(f"the dev launcher URL {doc['launcher']['url']} is not under {DEV_URL}/ -- a dev exe sends "
+                      "the dev password nowhere else (#74)")
     check_against_live(doc, live)
+    if a.no_exe and not packages and doc == live:
+        raise Refused("--no-exe and no --package, and the live dev games.json already says exactly this: nothing to "
+                      "publish")
 
     by_id = {g["id"]: g for g in doc["games"]}
     manifests = []   # (game id, folder, manifest doc)
@@ -850,7 +873,8 @@ def main(argv=None):
     ap.add_argument("--dev", action="store_true", help="publish to the dev channel, ffbcoop.com/dev/ (#26)")
     ap.add_argument("--exe", help="the built launcher (default: build/Release/FFB Co-op.exe, or FFB Co-op - dev.exe "
                                   "with --dev)")
-    ap.add_argument("--no-exe", action="store_true", help="--dev: keep the live dev launcher, publish a package only")
+    ap.add_argument("--no-exe", action="store_true", help="--dev: keep the live dev launcher; publish a package, or alone "
+                                                            "the changed games list")
     ap.add_argument("--package", nargs=2, action="append", metavar=("GAME_ID", "DIR"),
                     help="--dev: publish every file in DIR as GAME_ID's dev package")
     ap.add_argument("--package-version", help="--dev: the version the package's manifest shows (N or X.Y.Z)")

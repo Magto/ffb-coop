@@ -33,7 +33,7 @@ option(FFB_BUILD_DEV "build FFB Co-op - dev.exe too (needs the dev password)" OF
 # exe is the same code with FFB_DEV_CHANNEL defined, which picks the dev channel
 # in src/channel.cpp (ffbcoop.com/dev/, the `FFB Co-op dev\` package folder),
 # the dev names and version in src/ffb_version.h, and the shared dev password
-# sent to ffbcoop.com/dev/ and its coopmods.com twin (src/app_win.cpp). Not a fork: nothing else differs.
+# sent to ffbcoop.com/dev/ only (src/app_win.cpp). Not a fork: nothing else differs.
 function(ffb_coop_exe target output_name)
     add_executable(${target} src/main.cpp res/ffb_coop.rc)
     # Self-update (#5): the logic, and its Windows side (WinHTTP, BCrypt).
@@ -59,6 +59,11 @@ function(ffb_coop_exe target output_name)
     target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
     target_compile_options(${target} PRIVATE /W3)
     target_include_directories(${target} PRIVATE src third_party)
+    # The same source built again in the same folder gives the same file (#76): the linker
+    # writes a fingerprint of the exe's content where it otherwise writes the build time.
+    # The folder still matters (its path is in names the compiler makes), so a release is
+    # built in one fixed folder by tools/vm_release_build.sh.
+    target_link_options(${target} PRIVATE /Brepro)
 endfunction()
 
 ffb_coop_exe(ffb_coop "FFB Co-op")

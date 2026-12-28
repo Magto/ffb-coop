@@ -47,6 +47,21 @@ set_tests_properties(ffb_coop_report_not_set_up PROPERTIES
 set_tests_properties(ffb_coop_exits_0 ffb_coop_version_line ffb_coop_offline_not_installed
     ffb_coop_offline_tries_mirror ffb_coop_report_not_set_up PROPERTIES ENVIRONMENT "FFB_COOP_OFFLINE=1" TIMEOUT 30)
 
+# #74: the server's old name is not in the built exe. test_exe_text reads the exe
+# file and fails when it holds the text "coopmods.com" in any letter case, as
+# 8-bit text or UTF-16; it also fails when it cannot find "ffbcoop.com" there,
+# so an unreadable or empty file is never a pass. The exe is not run.
+add_executable(test_exe_text test_exe_text.cpp)
+target_compile_options(test_exe_text PRIVATE /W3)
+add_test(NAME ffb_coop_no_old_name COMMAND test_exe_text $<TARGET_FILE:ffb_coop>)
+
+# #76: the built exe carries no build time. test_exe_stamp reads the exe file and
+# fails unless the linker marked it as reproducible (/Brepro in CMakeLists.txt).
+add_executable(test_exe_stamp test_exe_stamp.cpp)
+target_compile_definitions(test_exe_stamp PRIVATE NOMINMAX)
+target_compile_options(test_exe_stamp PRIVATE /W3)
+add_test(NAME ffb_coop_no_build_time COMMAND test_exe_stamp $<TARGET_FILE:ffb_coop>)
+
 # games.json parser and the network file-name rule (#3). third_party/json.hpp is
 # nlohmann/json 3.12.0, the copy mewgenics-coop's loader uses.
 add_executable(test_games test_games.cpp ${CMAKE_SOURCE_DIR}/src/games.cpp ${CMAKE_SOURCE_DIR}/src/plain_name.cpp)
@@ -133,7 +148,7 @@ target_compile_options(test_child_env PRIVATE /W3)
 add_test(NAME test_child_env COMMAND test_child_env)
 
 # #26: the dev channel -- the channel table, the base64 and the rule that sends the
-# dev credential to ffbcoop.com/dev/ (and a coopmods.com/dev/ URL fetched there) and nowhere else.
+# dev credential to ffbcoop.com/dev/ and nowhere else (#74: not to the server's old name).
 add_executable(test_channel test_channel.cpp ${CMAKE_SOURCE_DIR}/src/channel.cpp)
 target_include_directories(test_channel PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_compile_options(test_channel PRIVATE /W3)
@@ -141,7 +156,7 @@ add_test(NAME test_channel COMMAND test_channel)
 
 # #64: ffbcoop.com first, the mirror dl.ffbcoop.com when it stalls -- which URLs
 # have a mirror form, the fallback before the first byte and halfway, the dev
-# channel kept off the mirror, coopmods.com never asked, over a fake inner network.
+# channel kept off the mirror, every URL asked as written, over a fake inner network.
 add_executable(test_mirror test_mirror.cpp ${CMAKE_SOURCE_DIR}/src/net.cpp ${CMAKE_SOURCE_DIR}/src/channel.cpp)
 target_include_directories(test_mirror PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_compile_options(test_mirror PRIVATE /W3)
@@ -177,6 +192,10 @@ if(TARGET ffb_coop_dev)
         PASS_REGULAR_EXPRESSION "Could not reach ffbcoop.com, and FFB Co-op is not installed in ")
     set_tests_properties(ffb_coop_dev_exits_0 ffb_coop_dev_version_line ffb_coop_dev_offline_not_installed
         PROPERTIES ENVIRONMENT "FFB_COOP_OFFLINE=1" TIMEOUT 30)
+    # #74: the dev exe holds no "coopmods.com" either (test_exe_text, above).
+    add_test(NAME ffb_coop_dev_no_old_name COMMAND test_exe_text $<TARGET_FILE:ffb_coop_dev>)
+    # #76: nor a build time (test_exe_stamp, above).
+    add_test(NAME ffb_coop_dev_no_build_time COMMAND test_exe_stamp $<TARGET_FILE:ffb_coop_dev>)
 endif()
 
 # #26: cmake/dev_password.cmake -- where the dev exe's shared password is read

@@ -3,8 +3,9 @@
 The server answers to two names with the same files (#35): `ffbcoop.com`, `www.ffbcoop.com` and
 `mewgenics.ffbcoop.com` share one Caddy block each with `coopmods.com`, `www.coopmods.com` and
 `mewgenics.coopmods.com` (the web-infra manager, 2026-10-24). FFB Co-op.exe and `tools/publish.py` use ffbcoop.com;
-coopmods.com keeps serving for launchers 1.0.0 and older, and as the launcher's fallback (`docs/SPEC.md`, "Two
-names"). The blocks below are shown under their coopmods.com names, as they were first deployed.
+coopmods.com keeps serving for launchers 1.0.0 and older and for Mewgenics mod versions up to v125; a launcher from
+#74 on does not know that name, and no list published here names it (`docs/SPEC.md`, "Two names"). The blocks below
+are shown under their coopmods.com names, as they were first deployed.
 
 Three things, all served WITHOUT a cookie, because `FFB Co-op.exe` has no password to send:
 
@@ -77,8 +78,12 @@ The publish runs on magto-mini, from this clone or a worktree of it, and signs t
 `~/.config/coopmods/signing.key`, which Martin puts there himself; no session copies a key. Homebrew's Python has no
 `cryptography`, so the publish runs with the venv `/Volumes/dev/venvs/ffb-coop-publish` (made with
 `python3 -m venv /Volumes/dev/venvs/ffb-coop-publish && /Volumes/dev/venvs/ffb-coop-publish/bin/pip install cryptography`).
-The exe comes from the `win11-build` VM: the plain build through `vmbook` (`BUILD_HOST` in
-`docs/agents/LEAD-CONFIG.md`), the dev exe through `tools/vm_dev_build.sh` (below, "The dev channel").
+The exe comes from the `win11-build` VM: the public exe through `tools/vm_release_build.sh [--commit <sha>]` (default
+`HEAD`, which must be on origin), the dev exe through `tools/vm_dev_build.sh` (below, "The dev channel").
+`tools/vm_release_build.sh` (#76) builds the commit twice from nothing in one fixed folder, `C:\src\ffb-coop-release`,
+fails if the two files differ or a test fails, and puts the exe in `build/Release/FFB Co-op.exe` here. To check a
+published exe against its source, run it on the release's commit and compare the sha256 (releases after 5.0.0; the VM's
+compiler must be the one that built it). It does not scan the exe for viruses.
 
 ```
 /Volumes/dev/venvs/ffb-coop-publish/bin/python tools/publish.py --release N --dry-run   # check everything, write site/games.json, upload nothing
@@ -120,8 +125,9 @@ in the `doc-rules` check, and `ctest` runs them as `test_publish`.
 
 ## The dev channel (#26)
 
-`FFB Co-op - dev.exe` reads everything under `https://ffbcoop.com/dev/` (`https://coopmods.com/dev/` as its fallback), **behind one shared password** (HTTP Basic
-with the one user `dev`, Caddy's `basic_auth`). The password is built into the dev exe; there is no prompt and no user
+`FFB Co-op - dev.exe` reads everything under `https://ffbcoop.com/dev/`, **behind one shared password** (HTTP Basic
+with the one user `dev`, Caddy's `basic_auth`). The server answers the same folder, behind the same password, at
+`https://coopmods.com/dev/`; only a dev exe up to 2.0.1 asks there, and it no longer updates itself (#74). The password is built into the dev exe; there is no prompt and no user
 name to type. What the dev exe does with it is `docs/SPEC.md`, "Dev channel".
 
 **Where the password lives.** Only outside every repo: on magto-mini in `~/.config/coopmods/ffb-dev-password`
@@ -153,8 +159,8 @@ one-line warning, and its owner drops the new dev exe in by hand once.
 | URL | File on the server | Written by |
 |---|---|---|
 | `https://ffbcoop.com/dev/games.json` and `.sig` | `/opt/downloads/ffb-coop-site/dev/games.json` and `.sig` | `tools/publish.py --dev` |
-| `https://coopmods.com/dev/launcher/FFB%20Co-op%20-%20dev.exe` (the URL the dev games.json names, #35) | `/opt/downloads/ffb-coop-site/dev/launcher/FFB Co-op - dev.exe` | `tools/publish.py --dev` |
-| `https://coopmods.com/dev/<game id>/manifest.json`, `.sig` and its files | `/opt/downloads/ffb-coop-site/dev/<game id>/…` | `tools/publish.py --dev --package <game id> <folder>` |
+| `https://ffbcoop.com/dev/launcher/FFB%20Co-op%20-%20dev.exe` (the URL the dev games.json names, #74) | `/opt/downloads/ffb-coop-site/dev/launcher/FFB Co-op - dev.exe` | `tools/publish.py --dev` |
+| `https://ffbcoop.com/dev/<game id>/manifest.json`, `.sig` and its files | `/opt/downloads/ffb-coop-site/dev/<game id>/…` | `tools/publish.py --dev --package <game id> <folder>` |
 
 ### What a deploy must do (not done yet)
 
@@ -215,6 +221,7 @@ python tools/publish.py --dev --dry-run                       # check, write sit
 python tools/publish.py --dev                                 # the dev exe only
 python tools/publish.py --dev --package mewgenics <folder> --package-version 77.0.1 --optional mewcoop_ui.swf
 python tools/publish.py --dev --no-exe --package mewgenics <folder> --package-version 77.0.2 --optional mewcoop_ui.swf
+python tools/publish.py --dev --no-exe                        # the games list only, when site/dev-games.json.in changed
 ```
 
 - **The exe** is `build/Release/FFB Co-op - dev.exe`, which `tools/vm_dev_build.sh` puts there (above, "Building the
@@ -222,12 +229,18 @@ python tools/publish.py --dev --no-exe --package mewgenics <folder> --package-ve
   Its version must be a dev version `N.0.D` (D at least 1): bump `FFB_DEV_BUILD` and `FFB_DEV_VERSION_STR` in
   `src/ffb_version.h` before each dev publish, or the live comparison refuses it ("bump the version"), exactly as
   for the public exe. `--release` is refused with `--dev`, and the public publish refuses a dev exe.
+- **`--no-exe`** keeps the dev exe that is live -- its version, sha256 and size as the live dev games.json says
+  them -- and uploads no exe. With `--package` it publishes a package; alone it publishes the games list, for a
+  change to `site/dev-games.json.in`, and is refused when the list would be the live one again (#74).
 - **A package** is one flat folder holding the package's files under their real names (for Mewgenics:
   `mewcoop_loader.exe`, `mewcoop.dll`, `mewcoop_ui.swf`). Every file goes in the manifest with its size and sha256,
   required unless named with `--optional`; the manifest is signed, and goes up after its files.
 - **The games list** is `site/dev-games.json.in`; Mewgenics reads its dev manifest there. Publishing the exe alone
   is refused while a game's dev manifest is not live yet, so the first dev publish carries a package (or the game is
-  pointed at its public manifest in that file).
+  pointed at its public manifest in that file). Every dev URL in it is under `https://ffbcoop.com/dev/`, where the
+  dev exe sends the password; a list or a package manifest that would hold the text `coopmods.com` is refused, as
+  the public games.json is (#74). Do not write `https://mewgenics.ffbcoop.com/dev/…` there: it redirects to the old
+  name.
 - Everything goes to `/opt/downloads/ffb-coop-site/dev/` and nowhere else; the temporary upload names are in that
   folder too. The signing key and the gates are the public publish's. It reads the live dev games.json over ssh, so
   publishing needs no password; set `FFB_DEV_PASSWORD` (e.g. `FFB_DEV_PASSWORD=$(cat ~/.config/coopmods/ffb-dev-password)`)
