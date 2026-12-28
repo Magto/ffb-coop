@@ -68,6 +68,10 @@ public:
                                const std::string& workdir, std::uint64_t steam_appid,
                                std::string* why) = 0;
 
+    // Windows' error code for the last start_process() that returned false; 0
+    // when there is none.
+    virtual unsigned long start_error() { return 0; }
+
     // Blocks until the player presses a key. Called after every error screen,
     // once "Press any key to exit." is on the screen.
     virtual void wait_key() = 0;

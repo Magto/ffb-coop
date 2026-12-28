@@ -92,6 +92,17 @@ public:
     // running image (Windows allows renaming it). -> false on failure.
     virtual bool move_replace(const std::wstring& from, const std::wstring& to) = 0;
 
+    // Windows' error code for the last move_replace() that returned false; 0
+    // when there is none. self_update prints it, so move_replace() itself does not.
+    virtual unsigned long move_error() { return 0; }
+
+    // `path` as UTF-8, for a console line. The default is for ASCII paths only.
+    virtual std::string path_text(const std::wstring& path) {
+        std::string s;
+        for (wchar_t c : path) s += c < 0x80 ? (char)c : '?';
+        return s;
+    }
+
     // Deletes `path`; missing is fine.
     virtual void remove(const std::wstring& path) = 0;
 

@@ -117,9 +117,13 @@ struct FakeIo : ffb::AppIo {
     bool start_process(const std::string& exe, const std::string& cmdline, const std::string& workdir,
                        std::uint64_t steam_appid, std::string* why) override {
         starts.push_back({exe, cmdline, workdir, steam_appid});
-        if (!start_ok) *why = "error 2";
+        if (!start_ok) *why = "error " + std::to_string(start_code);
         return start_ok;
     }
+    // Windows' code for a refused start. No `override` on purpose: this file then
+    // also compiles against the code from before #80, where its test fails.
+    unsigned long start_code = 2;
+    unsigned long start_error() { return start_ok ? 0 : start_code; }
     // Every key wait must come after "Press any key to exit." is on the screen:
     // a wait with any other last line counts as a bad wait.
     int bad_waits = 0;
@@ -580,6 +584,24 @@ void test_start_fails() {
     CHECK(ffb::run_app(input(t), io) == 1);
     CHECK(io.errs.size() == 2 && io.errs[0] == "Could not start " + (t.pkg() / kLoader).u8string() + " (error 2)");
     CHECK(io.keys == 1);
+}
+
+void test_start_blocked_by_scanner() {
+    std::printf("the launcher is blocked with error 225: the screen says a virus scanner did it (#80)\n");
+    for (unsigned long code : {225ul, 5ul, 193ul, 226ul}) {
+        TempFolder t;
+        write(t.path / "Mewgenics.exe", "game");
+        FakeIo io;
+        serve_all(io);
+        io.start_ok   = false;
+        io.start_code = code;
+        CHECK(ffb::run_app(input(t), io) == 1);
+        const std::string named = "Could not start " + (t.pkg() / kLoader).u8string();
+        CHECK(io.errs.size() == 2 &&
+              io.errs[0] == named + (code == 225 ? std::string(" -- a virus scanner on this PC blocked it")
+                                                 : " (error " + std::to_string(code) + ")"));
+        CHECK(io.keys == 1);
+    }
 }
 
 void test_steam_appid_reaches_start() {
@@ -1738,6 +1760,7 @@ int main() {
     test_self_update_failed();
     test_self_update_restart();
     test_start_fails();
+    test_start_blocked_by_scanner();
     test_steam_appid_reaches_start();
     test_version_switch();
     test_games_json_unsigned();

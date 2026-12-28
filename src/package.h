@@ -28,7 +28,10 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
+#include <functional>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include "net.h"
@@ -86,6 +89,13 @@ struct PackageResult {
     Manifest                 manifest;
 };
 
+// Puts a checked file (`from`) in place of the old one (`to`). rename_file is the
+// real one; a test hands update_package one that fails with an error no real
+// folder gives on demand (#80).
+using RenameFile = std::function<std::error_code(const std::filesystem::path& from,
+                                                 const std::filesystem::path& to)>;
+std::error_code rename_file(const std::filesystem::path& from, const std::filesystem::path& to);
+
 // Brings `package_dir` (UTF-8; created when missing) up to date with the
 // manifest at `manifest_url`, the manifest of game `game_id` (games[].id): its
 // "signed_as" must be manifest_signed_as(game_id), or it is WrongAddress and
@@ -100,6 +110,7 @@ struct PackageResult {
 PackageResult update_package(const std::string& package_dir, const std::string& manifest_url,
                              const std::string& game_id, const std::string& required_launcher, Net& net,
                              std::FILE* log = stdout,
-                             const TrustedKeys& keys = trusted_keys());
+                             const TrustedKeys& keys = trusted_keys(),
+                             const RenameFile& rename = rename_file);
 
 }  // namespace ffb
