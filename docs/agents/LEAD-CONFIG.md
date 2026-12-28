@@ -86,7 +86,7 @@ until it is turned on.
 |---|---|
 | `DOC_RULES_CMD` | `tools/doc_rules.sh` |
 | `SCAN_RULES_CMD` | `tools/scan_rules.sh` |
-| `METRICS_CMD` | `tools/metrics.sh` — run it as `PROJECT_OWNER=Magto PROJECT_NUMBER=10 STALE_HOURS=24 tools/metrics.sh Magto/ffb-coop 7` |
+| `METRICS_CMD` | `tools/metrics.sh` — run it as `PROJECT_OWNER=Magto PROJECT_NUMBER=10 STALE_HOURS=24 METRICS_SINCE=<UTC time of the newest comment on METRICS_LOG_TITLE> tools/metrics.sh Magto/ffb-coop 7`; without `METRICS_SINCE` it counts the last 7 days. An unchanged copy of `templates/tools/metrics.sh` in `PROCESS_REPO` (#78) |
 | `LOGCHECK_TAGS_CMD` | `tools/logcheck_tags.sh` — every TAG an open issue's Log check field names exists in `SOURCE_PATHS`; `#N: TAG not found`, exit 1 on any, exit 2 without `gh`. Not a ship gate. The closed-issue `EXERCISED #N` check is rule 1 of `SCAN_RULES_CMD` |
 | `DOC_RULES_CHECK` | `doc-rules` — the one check name (`.github/workflows/doc-rules.yml`); it runs both scripts and `tools/issue_forms_check.py` |
 | `SHIP_CMD` | `tools/publish.py` (added by #7; Martin, 2026-09-25, PR #13) — it must run `DOC_RULES_CMD` and `SCAN_RULES_CMD` and refuse on a non-zero exit. It runs on magto-mini with `/Volumes/dev/venvs/ffb-coop-publish/bin/python` and signs with magto-mini's `~/.config/coopmods/signing.key`, which Martin places himself (#52; Martin, Ledung question #1516 on magto-mini, 2026-11-30 21:44: "a — The Mac mini for both"; site/README.md, Publishing). The dev exe it publishes with `--dev` comes from `tools/vm_dev_build.sh` |
