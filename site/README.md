@@ -3,8 +3,9 @@
 The server answers to two names with the same files (#35): `ffbcoop.com`, `www.ffbcoop.com` and
 `mewgenics.ffbcoop.com` share one Caddy block each with `coopmods.com`, `www.coopmods.com` and
 `mewgenics.coopmods.com` (the web-infra manager, 2026-10-24). FFB Co-op.exe and `tools/publish.py` use ffbcoop.com;
-coopmods.com keeps serving for launchers 1.0.0 and older, and as the launcher's fallback (`docs/SPEC.md`, "Two
-names"). The blocks below are shown under their coopmods.com names, as they were first deployed.
+coopmods.com keeps serving for launchers 1.0.0 and older and for Mewgenics mod versions up to v125; a launcher from
+#74 on does not know that name, and no list published here names it (`docs/SPEC.md`, "Two names"). The blocks below
+are shown under their coopmods.com names, as they were first deployed.
 
 Three things, all served WITHOUT a cookie, because `FFB Co-op.exe` has no password to send:
 
@@ -120,8 +121,9 @@ in the `doc-rules` check, and `ctest` runs them as `test_publish`.
 
 ## The dev channel (#26)
 
-`FFB Co-op - dev.exe` reads everything under `https://ffbcoop.com/dev/` (`https://coopmods.com/dev/` as its fallback), **behind one shared password** (HTTP Basic
-with the one user `dev`, Caddy's `basic_auth`). The password is built into the dev exe; there is no prompt and no user
+`FFB Co-op - dev.exe` reads everything under `https://ffbcoop.com/dev/`, **behind one shared password** (HTTP Basic
+with the one user `dev`, Caddy's `basic_auth`). The server answers the same folder, behind the same password, at
+`https://coopmods.com/dev/`; only a dev exe up to 2.0.1 asks there, and it no longer updates itself (#74). The password is built into the dev exe; there is no prompt and no user
 name to type. What the dev exe does with it is `docs/SPEC.md`, "Dev channel".
 
 **Where the password lives.** Only outside every repo: on magto-mini in `~/.config/coopmods/ffb-dev-password`
@@ -153,8 +155,8 @@ one-line warning, and its owner drops the new dev exe in by hand once.
 | URL | File on the server | Written by |
 |---|---|---|
 | `https://ffbcoop.com/dev/games.json` and `.sig` | `/opt/downloads/ffb-coop-site/dev/games.json` and `.sig` | `tools/publish.py --dev` |
-| `https://coopmods.com/dev/launcher/FFB%20Co-op%20-%20dev.exe` (the URL the dev games.json names, #35) | `/opt/downloads/ffb-coop-site/dev/launcher/FFB Co-op - dev.exe` | `tools/publish.py --dev` |
-| `https://coopmods.com/dev/<game id>/manifest.json`, `.sig` and its files | `/opt/downloads/ffb-coop-site/dev/<game id>/…` | `tools/publish.py --dev --package <game id> <folder>` |
+| `https://ffbcoop.com/dev/launcher/FFB%20Co-op%20-%20dev.exe` (the URL the dev games.json names, #74) | `/opt/downloads/ffb-coop-site/dev/launcher/FFB Co-op - dev.exe` | `tools/publish.py --dev` |
+| `https://ffbcoop.com/dev/<game id>/manifest.json`, `.sig` and its files | `/opt/downloads/ffb-coop-site/dev/<game id>/…` | `tools/publish.py --dev --package <game id> <folder>` |
 
 ### What a deploy must do (not done yet)
 
@@ -227,7 +229,10 @@ python tools/publish.py --dev --no-exe --package mewgenics <folder> --package-ve
   required unless named with `--optional`; the manifest is signed, and goes up after its files.
 - **The games list** is `site/dev-games.json.in`; Mewgenics reads its dev manifest there. Publishing the exe alone
   is refused while a game's dev manifest is not live yet, so the first dev publish carries a package (or the game is
-  pointed at its public manifest in that file).
+  pointed at its public manifest in that file). Every dev URL in it is under `https://ffbcoop.com/dev/`, where the
+  dev exe sends the password; a list or a package manifest that would hold the text `coopmods.com` is refused, as
+  the public games.json is (#74). Do not write `https://mewgenics.ffbcoop.com/dev/…` there: it redirects to the old
+  name.
 - Everything goes to `/opt/downloads/ffb-coop-site/dev/` and nowhere else; the temporary upload names are in that
   folder too. The signing key and the gates are the public publish's. It reads the live dev games.json over ssh, so
   publishing needs no password; set `FFB_DEV_PASSWORD` (e.g. `FFB_DEV_PASSWORD=$(cat ~/.config/coopmods/ffb-dev-password)`)

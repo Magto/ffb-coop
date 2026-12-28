@@ -3,6 +3,8 @@
 One line per module changed, newest first: the date, the module, what it does differently now, and
 the PR.
 
+- 2026-12-28 · channel (`src/channel`) · the table that turned a coopmods.com URL into its ffbcoop.com form (`kOldNames`, `ffbcoop_url`) is gone: a URL is fetched exactly as written, one on coopmods.com has no mirror form and gets no dev password, and neither built exe holds the text "coopmods.com" (`tests/test_exe_text.cpp` reads both files) · PR for #74
+- 2026-12-28 · publish (`tools/publish.py`, `site/dev-games.json.in`) · the dev games.json names its launcher and Mewgenics' manifest under `https://ffbcoop.com/dev/`, no longer `coopmods.com/dev/`; a games.json or dev manifest that would hold the text "coopmods.com" is refused; the read-back with the dev password asks ffbcoop.com only, the no-login check still both names of the server. A dev exe up to 2.0.1 no longer updates itself. Has not published · PR for #74
 - 2026-12-28 · version (`src/ffb_version.h`) · the public exe is 5.0.0 (v5) and the dev exe 5.0.1, dev build 1 of release 5; nothing else in the code changes · PR for #72
 - 2026-12-24 · report (`src/report`) · `scrub_log` also looks for this PC's user profile folder, user name and computer names in its ANSI code page's bytes, so a log written in that code page is scrubbed; a name the code page cannot hold is skipped in that form · PR for #59
 - 2026-12-24 · publish (`site/games.json.in`) · the public games.json lists They Are Billions (`theyarebillions`, `TheyAreBillions.exe`, `FfbTab.Launcher.exe`, `steam_appid` 644930, as in the dev list) with its manifest at `https://tab.ffbcoop.com/update/manifest.json`; no code changes. Has not published · PR for #67

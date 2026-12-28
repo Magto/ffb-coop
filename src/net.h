@@ -100,7 +100,7 @@ int get_body(Net& net, const std::string& url, std::string* body);
 
 // --- ffbcoop.com, then dl.ffbcoop.com (#35, #64, src/channel.h) ---------------
 
-// A Net that fetches every URL through first_answer(): its ffbcoop.com form,
+// A Net that fetches every URL through first_answer(): the URL as given,
 // then -- after a transport failure (status 0: a stall of kStallMs, no answer,
 // before the first byte or mid-transfer) -- the same file on the mirror, when
 // the mirror serves it. A body that broke halfway is fetched again only through
