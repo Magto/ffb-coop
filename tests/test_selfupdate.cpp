@@ -81,6 +81,15 @@ struct FakeIo : SelfUpdateIo {
     }
 };
 
+// #75: Windows refuses to start the new exe with a known error code.
+// restart_error() has no `override` on purpose: this file then also compiles
+// against the code from before #75, where the checks below fail.
+struct RefusedIo : FakeIo {
+    unsigned long error;
+    explicit RefusedIo(unsigned long e) : error(e) { restart_ok = false; }
+    unsigned long restart_error() { return error; }
+};
+
 LauncherBlock block(const std::string& version) {
     LauncherBlock b;
     b.version = version;
@@ -299,6 +308,30 @@ int main() {
         CHECK(self_update(block("0.2.0"), v(0, 1, 0), io) == SelfUpdateOutcome::Failed);
         CHECK(io.at(kSelf) == kOldBytes && !io.has(kNew) && !io.warnings.empty());
         CHECK(io.restarts.size() == 1);
+    }
+
+    // --- #75: error 225 is a virus scanner's block, and the player is told so ---
+    {
+        RefusedIo io(225);
+        CHECK(self_update(block("0.2.0"), v(0, 1, 0), io) == SelfUpdateOutcome::Failed);
+        CHECK(io.at(kSelf) == kOldBytes && !io.has(kNew) && io.restarts.size() == 1);
+        CHECK(io.warnings.size() == 1);
+        CHECK(!io.warnings.empty() &&
+              io.warnings[0] == "self-update: a virus scanner on this PC blocked the update to 0.2.0 -- "
+                                "the old version, 0.1.0, is still running");
+    }
+    // every other code keeps the two lines it had: file not found, access denied,
+    // not a Windows program, and 226, the code next to 225
+    for (unsigned long e : {2ul, 5ul, 193ul, 226ul}) {
+        RefusedIo io(e);
+        CHECK(self_update(block("0.2.0"), v(0, 1, 0), io) == SelfUpdateOutcome::Failed);
+        CHECK(io.at(kSelf) == kOldBytes && !io.has(kNew) && io.restarts.size() == 1);
+        CHECK(io.warnings.size() == 2);
+        CHECK(io.warnings.size() == 2 &&
+              io.warnings[0] == "self-update: the new exe would not start (error " +
+                                std::to_string(e) + ")" &&
+              io.warnings[1] == "self-update: the new exe would not start -- the old one is back, "
+                                "carrying on as 0.1.0");
     }
 
     // --- the sweep deletes the .old.exe a previous update left ---

@@ -5,6 +5,7 @@ closes.
 
 ## Unreleased
 
+- When a virus scanner blocks a launcher update, FFB Co-op.exe says so, and says that the old version is still running, instead of "the new exe would not start (error 225)". (#75)
 - FFB Co-op.exe and FFB Co-op - dev.exe no longer contain the server's old name, coopmods.com: they download from ffbcoop.com and its mirror dl.ffbcoop.com only, as v4 already did. The dev channel's list now names ffbcoop.com too, so a FFB Co-op - dev.exe up to 2.0.1 can no longer update itself: download the current one by hand once. (#74)
 - FFB Co-op.exe is v5 (5.0.0), and v3 and v4 update themselves to it on their next start. It is v4 with the changes made since, released as a new file because Microsoft Defender and other virus scanners flagged the v4 file by mistake: Defender's warning is for that one file, and the same code built again is not flagged. If your scanner removed `FFB Co-op.exe`, download it again from ffbcoop.com. (#72)
 - Report a bug also takes your user and computer names out of logs written in Windows' ANSI code page (cp1252 on a Swedish or English PC). (#59)
