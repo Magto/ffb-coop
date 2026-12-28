@@ -53,6 +53,7 @@ class Verdict(unittest.TestCase):
     def test_anything_short_of_a_proven_clean_scan_is_not_one(self):
         self.assertEqual(ds.scan_verdict(report(), SHA)["verdict"], ds.CLEAN)
         for change in ({"scan_text": SKIPPED},                        # exit 0: an excluded folder, no -DisableRemediation
+                       {"scan_text": NO_THREATS + "\n" + SKIPPED},
                        {"scan_exit": 2, "scan_text": NO_FILE},        # a wrong path: exit 2, as a detection has
                        {"scan_exit": 2}, {"scan_text": ""}, {"scan_exit": None, "scan_text": None},
                        {"update_exit": 2}, {"update_exit": None},
