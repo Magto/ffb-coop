@@ -23,7 +23,7 @@ published now has no completed scan today (local time), else repeats today's res
 many times a day. Nothing here starts it: it is
 run from a Ledung session, because a launchd job on magto-mini cannot read /Volumes/dev (site/README.md, "The daily scan").
 """
-import argparse, base64, datetime, hashlib, json, os, re, shlex, signal, subprocess, sys, tempfile, uuid
+import argparse, base64, contextlib, datetime, hashlib, json, os, re, shlex, signal, subprocess, sys, tempfile, uuid
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 PS1 = os.path.join(TOOLS, "defender_scan.ps1")
@@ -127,7 +127,8 @@ def send(path, folder):
     try:
         p.communicate(f'mkdir "/{folder}"\nput "{path}" "/{folder}/FFB Co-op.exe"\n', timeout=SEND_S)
     except BaseException as e:
-        os.killpg(p.pid, signal.SIGKILL)   # sftp and the ssh it started, which would live on by itself
+        with contextlib.suppress(ProcessLookupError, PermissionError):   # it ended just now
+            os.killpg(p.pid, signal.SIGKILL)   # sftp and the ssh it started, which would live on by itself
         p.wait()
         if not isinstance(e, subprocess.TimeoutExpired):
             raise
@@ -257,8 +258,9 @@ def run(argv):
     if a.if_due and not a.live:
         ap.error("--if-due only goes with --live")
     if a.booked:
-        # vmbook passes a stop on as SIGTERM: leave through the clean-up, so no copy of the file and no ssh stays.
-        signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))
+        # vmbook passes these on: leave through the clean-up, so no copy of the file and no ssh stays.
+        for s in (signal.SIGTERM, signal.SIGHUP):
+            signal.signal(s, lambda n, _: sys.exit(128 + n))
         return booked(sys.stdin.read())
     now = datetime.datetime.now().astimezone()
     if a.file:

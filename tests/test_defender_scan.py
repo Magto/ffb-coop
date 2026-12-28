@@ -3,7 +3,7 @@ launcher. No network and no VM: MpCmdRun's answers are what it printed in win11-
 
     python -m unittest discover -s tests -p "test_*.py"
 """
-import base64, contextlib, datetime, hashlib, io, json, os, re, stat, sys, tempfile, time, unittest
+import base64, contextlib, datetime, hashlib, io, json, os, re, signal, stat, sys, tempfile, time, unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
@@ -158,27 +158,32 @@ class ScanBytes(unittest.TestCase):
 
 @unittest.skipIf(os.name == "nt", "the scan is started from magto-mini; the stand-in is a shell script")
 class Stopped(unittest.TestCase):
-    def test_a_stopped_booking_leaves_no_copy_of_the_file(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            os.mkdir(os.path.join(tmp, "t"))
-            sftp = os.path.join(tmp, "sftp")
-            with open(sftp, "w") as f:
-                f.write('#!/bin/sh\nls "$TMPDIR"/*/ > "$FFB_VM_TOOLS/seen.new"; mv "$FFB_VM_TOOLS/seen.new" '
-                        '"$FFB_VM_TOOLS/seen"\nexec sleep 20\n')
-            os.chmod(sftp, 0o755)
-            env = dict(os.environ, FFB_VM_TOOLS=tmp, TMPDIR=os.path.join(tmp, "t"),
-                       PATH=tmp + os.pathsep + os.environ["PATH"])
-            p = ds.subprocess.Popen([sys.executable, ds.__file__, "--booked"], stdin=ds.subprocess.PIPE, env=env)
-            p.stdin.write(base64.b64encode(DATA))
-            p.stdin.close()
-            seen, end = os.path.join(tmp, "seen"), time.monotonic() + 15
-            while not os.path.exists(seen) and time.monotonic() < end:
-                time.sleep(0.05)
-            with open(seen) as f:
-                self.assertIn("launcher", f.read())   # the copy was there when the stop came
-            p.terminate()
-            self.assertEqual(p.wait(10), 143)
-            self.assertEqual(os.listdir(os.path.join(tmp, "t")), [])
+    def test_a_stopped_booking_leaves_no_copy_of_the_file_and_no_sftp(self):
+        for stop in (signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(stop=stop), tempfile.TemporaryDirectory() as tmp:
+                os.mkdir(os.path.join(tmp, "t"))
+                sftp = os.path.join(tmp, "sftp")
+                with open(sftp, "w") as f:
+                    f.write('#!/bin/sh\ncd "$FFB_VM_TOOLS"; { echo $$; ls "$TMPDIR"/*/; } > seen.new; mv seen.new seen\n'
+                            'exec sleep 20\n')
+                os.chmod(sftp, 0o755)
+                env = dict(os.environ, FFB_VM_TOOLS=tmp, TMPDIR=os.path.join(tmp, "t"),
+                           PATH=tmp + os.pathsep + os.environ["PATH"])
+                p = ds.subprocess.Popen([sys.executable, ds.__file__, "--booked"], stdin=ds.subprocess.PIPE, env=env)
+                p.stdin.write(base64.b64encode(DATA))
+                p.stdin.close()
+                seen, end = os.path.join(tmp, "seen"), time.monotonic() + 15
+                while not os.path.exists(seen) and time.monotonic() < end:
+                    time.sleep(0.05)
+                with open(seen) as f:
+                    pid, *names = f.read().split()
+                self.assertIn("launcher", names)   # the copy and sftp were there when the stop came
+                os.kill(int(pid), 0)
+                p.send_signal(stop)
+                self.assertEqual(p.wait(10), 128 + stop)
+                self.assertEqual(os.listdir(os.path.join(tmp, "t")), [])
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(int(pid), 0)
 
 
 class VmScripts(unittest.TestCase):
