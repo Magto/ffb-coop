@@ -99,6 +99,10 @@ public:
     // restarted child. -> false when it would not start.
     virtual bool restart(const std::wstring& exe) = 0;
 
+    // Windows' error code for the last restart() that returned false; 0 when
+    // there is none. self_update prints it, so restart() itself does not.
+    virtual unsigned long restart_error() { return 0; }
+
     // One console line: `note` for progress, `warn` for a failure.
     virtual void note(const std::string& line) = 0;
     virtual void warn(const std::string& line) = 0;

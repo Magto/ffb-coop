@@ -59,6 +59,10 @@ bool sha256_equal(const std::string& a, const std::string& b) {
     return true;
 }
 
+// ERROR_VIRUS_INFECTED in winerror.h, written out because this file includes no
+// Windows header: the file was refused as a virus or unwanted software.
+const unsigned long kErrorVirusInfected = 225;
+
 std::string version_str(const Version& v) {
     return std::to_string(v.major) + "." + std::to_string(v.minor) + "." + std::to_string(v.patch);
 }
@@ -175,6 +179,16 @@ SelfUpdateOutcome self_update(const LauncherBlock& block, const Version& running
         return SelfUpdateOutcome::Failed;
     }
     if (!io.restart(self)) {
+        const unsigned long err = io.restart_error();
+        if (err == kErrorVirusInfected) {
+            io.move_replace(old, self);
+            io.warn("self-update: a virus scanner on this PC blocked the update to " +
+                    version_str(remote) + " -- the old version, " + version_str(running) +
+                    ", is still running");
+            return SelfUpdateOutcome::Failed;
+        }
+        if (err != 0)
+            io.warn("self-update: the new exe would not start (error " + std::to_string(err) + ")");
         io.move_replace(old, self);
         io.warn("self-update: the new exe would not start -- the old one is back, carrying on as " +
                 version_str(running));
