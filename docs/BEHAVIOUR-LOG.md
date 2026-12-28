@@ -3,6 +3,7 @@
 One line per module changed, newest first: the date, the module, what it does differently now, and
 the PR.
 
+- 2026-12-28 · process tooling (`tools/metrics.sh`) · replaced with agent-workflow's current `templates/tools/metrics.sh`: with `METRICS_SINCE` set it counts from that time to now and compares with the same length before it, instead of always the last 7 days; the one-line summary ends with the window's length · PR for #78
 - 2026-12-28 · publish (`tools/publish.py`) · `--dev --no-exe` without `--package` publishes the dev games list alone, with the dev exe that is live, when `site/dev-games.json.in` changed; it was refused as "nothing to publish", and still is when the list would be the live one again. Has not published · PR for #74
 - 2026-12-28 · channel (`src/channel`) · the table that turned a coopmods.com URL into its ffbcoop.com form (`kOldNames`, `ffbcoop_url`) is gone: a URL is fetched exactly as written, one on coopmods.com has no mirror form and gets no dev password, and neither built exe holds the text "coopmods.com" (`tests/test_exe_text.cpp` reads both files) · PR for #74
 - 2026-12-28 · publish (`tools/publish.py`, `site/dev-games.json.in`) · the dev games.json names its launcher and Mewgenics' manifest under `https://ffbcoop.com/dev/`, no longer `coopmods.com/dev/`; a games.json or dev manifest that would hold the text "coopmods.com" is refused; the read-back with the dev password asks ffbcoop.com only, the no-login check still both names of the server. A dev exe up to 2.0.1 no longer updates itself. Has not published · PR for #74
