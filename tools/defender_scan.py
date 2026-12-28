@@ -10,7 +10,7 @@ run has shown nothing.
 
 tools/publish.py calls scan_bytes with the bytes it is about to publish, before it signs or uploads anything.
 
-Runs on magto-mini. The bytes go to the VM over ssh, inside a light vmbook booking (BUILD_HOST in
+Runs on magto-mini. The bytes go to the VM with sftp, inside a light vmbook booking (BUILD_HOST in
 docs/agents/LEAD-CONFIG.md), and nothing goes to any other service. tools/defender_scan.ps1 is the half that runs there.
 The clean answer needs all of: the file's sha256 in the VM is that of the bytes given, before and after the scan; the
 definitions update exited 0; MpCmdRun exited 0 and said "found no threats", and did not say it skipped anything; and the
@@ -23,7 +23,7 @@ published now has no completed scan today (local time), else repeats today's res
 many times a day. Nothing here starts it: it is
 run from a Ledung session, because a launchd job on magto-mini cannot read /Volumes/dev (site/README.md, "The daily scan").
 """
-import argparse, base64, datetime, hashlib, json, os, re, signal, subprocess, sys
+import argparse, base64, contextlib, datetime, hashlib, json, os, re, shlex, signal, subprocess, sys, tempfile, uuid
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 PS1 = os.path.join(TOOLS, "defender_scan.ps1")
@@ -33,6 +33,7 @@ EST_MIN = 5            # the booking's estimate: a VM start is not counted in it
 MAX_WAIT_MIN = 60      # how long to stand in vmbook's line
 RUN_MIN = 20           # then how long the VM's start and all tries may take
 TRIES, TRY_S = 3, 150  # a scan takes about 10 s, 30 s more when the definitions update is tried again
+SEND_S = 30            # sending the file, in each try: about 1 s
 
 CLEAN, FLAGGED, NOT_SCANNED = "clean", "flagged", "not scanned"
 EXIT = {CLEAN: 0, FLAGGED: 1, NOT_SCANNED: 2}
@@ -82,24 +83,56 @@ def vm_command(who):
 
 
 def booked(data64):
-    """Inside the booking: runs defender_scan.ps1 in the VM with the file (base64) on its standard input and prints its
-    report. -> 0, or 1 without a report. Now and then the VM never gets the end of its input and waits for ever (2 of 48
-    tries, 2026-12-28), so a try has a time limit and one that brought no report is made again. A report is never asked
-    for twice, whatever it says."""
+    """Inside the booking: copies the file (given as base64) to the VM, runs defender_scan.ps1 on it there and prints its
+    report. -> 0, or 1 without a report. A try has a time limit, and one that brought no report is made again. A report
+    is never asked for twice, whatever it says."""
     with open(PS1, encoding="utf-8") as f:
-        script = base64.b64encode(f.read().encode("utf-16-le")).decode("ascii")
-    cmd = [os.path.join(VM_TOOLS, "win11-ssh"), f"powershell -NoProfile -NonInteractive -EncodedCommand {script}"]
-    for n in range(1, TRIES + 1):
-        try:
-            out = subprocess.run(cmd, input=data64, stdout=subprocess.PIPE, text=True, encoding="utf-8",
-                                 errors="replace", timeout=TRY_S).stdout
-        except subprocess.TimeoutExpired:
-            out = ""
-        if "FFBSCAN " in out:
-            print(out, flush=True)
-            return 0
-        print(f"defender_scan: try {n} of {TRIES} brought no report from the VM", file=sys.stderr, flush=True)
+        script = f.read()
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "launcher")
+        with open(path, "wb") as f:
+            f.write(base64.b64decode(data64))
+        for n in range(1, TRIES + 1):
+            try:
+                out = one_try(path, script)
+            except subprocess.TimeoutExpired:
+                out = ""
+            if "FFBSCAN " in out:
+                print(out, flush=True)
+                return 0
+            print(f"defender_scan: try {n} of {TRIES} brought no report from the VM", file=sys.stderr, flush=True)
     return 1
+
+
+def one_try(path, script):
+    """-> what the scan in the VM printed; "" when the file could not be sent. Raises subprocess.TimeoutExpired.
+    The file goes with sftp and nothing goes on the script's standard input: of 100 launcher-sized files sent there 11
+    hung, 8 of them halfway through the file, and of 200 sent with sftp none did (#86, 2026-12-28)."""
+    folder = "C:/src/ffb-coop-scan-" + uuid.uuid4().hex   # a new one each try: one that was cut off may still be at work
+    if not send(path, folder):
+        print("defender_scan: the file could not be sent to the VM", file=sys.stderr, flush=True)
+        return ""
+    script = script.replace("@DIR@", folder.replace("/", "\\"))
+    cmd = [os.path.join(VM_TOOLS, "win11-ssh"), "powershell -NoProfile -NonInteractive -EncodedCommand "
+           + base64.b64encode(script.encode("utf-16-le")).decode("ascii")]
+    return subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True, encoding="utf-8",
+                          errors="replace", timeout=TRY_S).stdout
+
+
+def send(path, folder):
+    """Copies the file at path into a new folder in the VM. -> True when all of it went, within SEND_S."""
+    ssh = shlex.quote(os.path.join(VM_TOOLS, "win11-ssh"))
+    p = subprocess.Popen(["sftp", "-q", "-b", "-", "-D", ssh + " -s sftp"], stdin=subprocess.PIPE,
+                         stdout=subprocess.DEVNULL, text=True, start_new_session=True)
+    try:
+        p.communicate(f'mkdir "/{folder}"\nput "{path}" "/{folder}/FFB Co-op.exe"\n', timeout=SEND_S)
+    except BaseException as e:
+        with contextlib.suppress(ProcessLookupError, PermissionError):   # it ended just now
+            os.killpg(p.pid, signal.SIGKILL)   # sftp and the ssh it started, which would live on by itself
+        p.wait()
+        if not isinstance(e, subprocess.TimeoutExpired):
+            raise
+    return p.returncode == 0
 
 
 def run_in_vm(data, who):
@@ -225,6 +258,9 @@ def run(argv):
     if a.if_due and not a.live:
         ap.error("--if-due only goes with --live")
     if a.booked:
+        # vmbook passes these on: leave through the clean-up, so no copy of the file and no ssh stays.
+        for s in (signal.SIGTERM, signal.SIGHUP):
+            signal.signal(s, lambda n, _: sys.exit(128 + n))
         return booked(sys.stdin.read())
     now = datetime.datetime.now().astimezone()
     if a.file:
