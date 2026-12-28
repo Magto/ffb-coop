@@ -1312,6 +1312,43 @@ class Dev(unittest.TestCase):
     def test_no_exe_without_live_refused(self):
         self.assertEqual(self.main("--no-exe", exe=False), 1)
 
+    def test_no_exe_alone_puts_up_a_changed_games_list(self):
+        # #74: the dev list changes (its URLs move to ffbcoop.com) while the dev exe and the packages stay as they
+        # are. --no-exe alone uploads the new games.json and its .sig, and nothing else.
+        live = self.live_dev_before_74("1.0.3")
+        self.server.files[DEV_REMOTE + "/mewgenics/manifest.json"] = b"{}"   # live; not read without the password
+        before = dict(self.server.files)
+        self.assertEqual(self.main("--no-exe", exe=False, package=False), 0)
+        f = self.server.files
+        games = json.loads(f[DEV_REMOTE + "/games.json"])
+        self.assertEqual(games["launcher"], dict(live["launcher"], url=DEV_LAUNCHER_URL))
+        self.assertEqual([g["manifest"] for g in games["games"]], [DEV_MANIFEST_URL])
+        self.assertNotIn(OLD_NAME, f[DEV_REMOTE + "/games.json"].decode().lower())
+        self.assertTrue(signing.verify_bytes(f[DEV_REMOTE + "/games.json"], f[DEV_REMOTE + "/games.json.sig"], [TEST_PUB]))
+        changed = sorted(p for p in f if f[p] != before.get(p))
+        self.assertEqual(changed, [DEV_REMOTE + "/games.json", DEV_REMOTE + "/games.json.sig"])
+        self.assertEqual(len([c for c in self.server.cmds if c[0] == "scp"]), 2)
+        s = self.server
+        mv = lambda tail: s.index(lambda c: c[-1].startswith("mv -f ") and c[-1].endswith(tail + "'"))
+        self.assertLess(mv("/dev/games.json.sig"), mv("/dev/games.json"))
+        # the gate was checked first, and afterwards both names of the server without a login
+        self.assertEqual(s.https[0], DEV_GAMES_URL)
+        self.assertIn(OLD_DEV_GAMES_URL, s.https)
+
+    def test_no_exe_alone_with_nothing_changed_refused(self):
+        self.live_dev("1.0.3")   # the live list is what the checked-in list builds: all games, as real_games gives
+        self.server.files[DEV_REMOTE + "/mewgenics/manifest.json"] = b"{}"
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(self.main("--no-exe", exe=False, package=False, real_games=True), 1)
+        self.assertIn("nothing to publish", err.getvalue())
+        self.assertFalse([c for c in self.server.cmds if c[0] == "scp" or c[-1].startswith("mv ")])
+
+    def test_no_exe_alone_refused_while_a_listed_dev_manifest_is_not_live(self):
+        self.live_dev_before_74("1.0.3")   # and no mewgenics/manifest.json on the server
+        self.assertEqual(self.main("--no-exe", exe=False, package=False), 1)
+        self.assertFalse([c for c in self.server.cmds if c[0] == "scp"])
+
     def test_package_for_a_public_manifest_refused(self):
         games_in = os.path.join(self.tmp.name, "dev-games.json.in")
         with open(games_in, "w") as f:

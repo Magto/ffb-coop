@@ -43,7 +43,10 @@ Everything it writes on the server is under /opt/downloads/ffb-coop-site/dev/, s
 the dev password; it never touches a public file (dev_put refuses any other path). The same gates, the same signing key,
 the same version rules against the live dev games.json (read over ssh: publishing needs no password). The exe must be a
 dev version MAJOR.0.D with D >= 1, which no release exe ever is; --release is refused with --dev. The games list is
-site/dev-games.json.in. --package writes a manifest for every file in DIR (all required except --optional ones),
+site/dev-games.json.in. --no-exe keeps the dev exe that is live (its version, sha256 and size as the live dev
+games.json says them) and uploads no exe: with --package it publishes a package, and alone the games list, when
+site/dev-games.json.in has changed (#74; refused when the list would be the live one again).
+--package writes a manifest for every file in DIR (all required except --optional ones),
 signs it and uploads it to ffbcoop.com/dev/<GAME_ID>/; that game's manifest in dev-games.json.in must be that URL.
 The dev games.json says "signed_as": "dev games.json", a dev manifest "<GAME_ID> manifest" (#23). Step 4's live-manifest
 check runs on every listed manifest this publish does not write itself: a /dev/ one read with FFB_DEV_PASSWORD, and
@@ -695,8 +698,6 @@ def publish_dev(a):
         raise Refused("--package needs --package-version")
     if a.optional and not packages:
         raise Refused("--optional without --package")
-    if a.no_exe and not packages:
-        raise Refused("--no-exe and no --package: nothing to publish")
     run_gates(a.dry_run)
     with open(a.games_in, encoding="utf-8") as f:
         games_in = json.load(f)
@@ -733,6 +734,9 @@ def publish_dev(a):
         raise Refused(f"the dev launcher URL {doc['launcher']['url']} is not under {DEV_URL}/ -- a dev exe sends "
                       "the dev password nowhere else (#74)")
     check_against_live(doc, live)
+    if a.no_exe and not packages and doc == live:
+        raise Refused("--no-exe and no --package, and the live dev games.json already says exactly this: nothing to "
+                      "publish")
 
     by_id = {g["id"]: g for g in doc["games"]}
     manifests = []   # (game id, folder, manifest doc)
@@ -869,7 +873,8 @@ def main(argv=None):
     ap.add_argument("--dev", action="store_true", help="publish to the dev channel, ffbcoop.com/dev/ (#26)")
     ap.add_argument("--exe", help="the built launcher (default: build/Release/FFB Co-op.exe, or FFB Co-op - dev.exe "
                                   "with --dev)")
-    ap.add_argument("--no-exe", action="store_true", help="--dev: keep the live dev launcher, publish a package only")
+    ap.add_argument("--no-exe", action="store_true", help="--dev: keep the live dev launcher; publish a package, or alone "
+                                                            "the changed games list")
     ap.add_argument("--package", nargs=2, action="append", metavar=("GAME_ID", "DIR"),
                     help="--dev: publish every file in DIR as GAME_ID's dev package")
     ap.add_argument("--package-version", help="--dev: the version the package's manifest shows (N or X.Y.Z)")

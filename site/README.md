@@ -217,6 +217,7 @@ python tools/publish.py --dev --dry-run                       # check, write sit
 python tools/publish.py --dev                                 # the dev exe only
 python tools/publish.py --dev --package mewgenics <folder> --package-version 77.0.1 --optional mewcoop_ui.swf
 python tools/publish.py --dev --no-exe --package mewgenics <folder> --package-version 77.0.2 --optional mewcoop_ui.swf
+python tools/publish.py --dev --no-exe                        # the games list only, when site/dev-games.json.in changed
 ```
 
 - **The exe** is `build/Release/FFB Co-op - dev.exe`, which `tools/vm_dev_build.sh` puts there (above, "Building the
@@ -224,6 +225,9 @@ python tools/publish.py --dev --no-exe --package mewgenics <folder> --package-ve
   Its version must be a dev version `N.0.D` (D at least 1): bump `FFB_DEV_BUILD` and `FFB_DEV_VERSION_STR` in
   `src/ffb_version.h` before each dev publish, or the live comparison refuses it ("bump the version"), exactly as
   for the public exe. `--release` is refused with `--dev`, and the public publish refuses a dev exe.
+- **`--no-exe`** keeps the dev exe that is live -- its version, sha256 and size as the live dev games.json says
+  them -- and uploads no exe. With `--package` it publishes a package; alone it publishes the games list, for a
+  change to `site/dev-games.json.in`, and is refused when the list would be the live one again (#74).
 - **A package** is one flat folder holding the package's files under their real names (for Mewgenics:
   `mewcoop_loader.exe`, `mewcoop.dll`, `mewcoop_ui.swf`). Every file goes in the manifest with its size and sha256,
   required unless named with `--optional`; the manifest is signed, and goes up after its files.
