@@ -69,7 +69,7 @@ def fake_exe(file_ver=(1, 2, 3, 0), prod_ver=None, pad=b"MZ" + b"\0" * 200):
 
 GAMES_IN = {"schema": 1, "games": [{
     "id": "mewgenics", "name": "Mewgenics", "exe": "Mewgenics.exe", "steam_appid": 0,
-    "manifest": "https://mewgenics.coopmods.com/update/manifest.json", "launcher": "mewcoop_loader.exe"}]}
+    "manifest": "https://mewgenics.ffbcoop.com/update/manifest.json", "launcher": "mewcoop_loader.exe"}]}
 
 
 class ExeVersion(unittest.TestCase):
@@ -103,6 +103,39 @@ class Writer(unittest.TestCase):
         games_in = load(os.path.join(REPO, "site", "games.json.in"))
         doc = publish.build_games_json(games_in, fake_exe())
         self.assertEqual(publish.validate_games_json(doc), [])
+
+    def test_checked_in_lists_do_not_name_the_servers_old_name(self):
+        # #74: no list we publish names coopmods.com -- the two lists in the repo as they are written, in any
+        # letter case, and the games.json built from each.
+        for name in ("games.json.in", "dev-games.json.in"):
+            path = os.path.join(REPO, "site", name)
+            with self.subTest(name=name):
+                with open(path, encoding="utf-8") as f:
+                    self.assertNotIn("coopmods.com", f.read().lower())
+                self.assertNotIn("coopmods.com", publish.dumps(publish.build_games_json(load(path), fake_exe())).lower())
+        self.assertEqual(sorted(n for n in os.listdir(os.path.join(REPO, "site")) if n.endswith(".in")),
+                         ["dev-games.json.in", "games.json.in"])   # a third list gets its own line above
+
+    def test_list_naming_the_servers_old_name_refused(self):
+        # #74: wherever the name stands in the file that would go up, in any letter case.
+        def with_game(**change):
+            g = copy.deepcopy(GAMES_IN)
+            g["games"][0].update(change)
+            return g
+        for games_in in (with_game(manifest="https://mewgenics.coopmods.com/update/manifest.json"),   # as before #35
+                         with_game(manifest="https://coopmods.com/update/manifest.json"),
+                         with_game(manifest="https://WWW.CoopMods.COM/update/manifest.json"),
+                         with_game(name="Mewgenics (coopmods.com)")):
+            with self.subTest(game=games_in["games"][0]), self.assertRaises(publish.Refused) as r:
+                publish.build_games_json(games_in, fake_exe())
+            self.assertIn("would name coopmods.com, the server's old name", str(r.exception))
+        launcher = {"version": "1.0.0", "url": "https://coopmods.com/launcher/FFB%20Co-op.exe", "sha256": "0" * 64, "size": 1}
+        with self.assertRaises(publish.Refused):
+            publish.build_games_json(copy.deepcopy(GAMES_IN), launcher=launcher)
+        # control: the same lists on ffbcoop.com are built, and the folder name alone is not the server's name
+        publish.build_games_json(with_game(manifest="https://mewgenics.ffbcoop.com/update/manifest.json"), fake_exe())
+        publish.build_games_json(with_game(name="Mewgenics (coopmods)"), fake_exe())
+        publish.check_no_old_name('{"url": "https://ffbcoop.com/x"}', "games.json")
 
     def test_source_with_launcher_block_refused(self):
         g = copy.deepcopy(GAMES_IN); g["launcher"] = {"version": "9.9.9"}
@@ -408,6 +441,20 @@ class DryRun(unittest.TestCase):
     def test_missing_exe_refused(self):
         self.assertEqual(publish.main(["--exe", self.exe + ".nope", "--out", self.out, "--dry-run"]), 1)
 
+    def test_list_naming_the_servers_old_name_refused_and_not_written(self):
+        # #74: the public publish refuses such a list before it writes or signs anything, on a dry run too.
+        games_in = os.path.join(self.tmp.name, "games.json.in")
+        doc = copy.deepcopy(GAMES_IN)
+        doc["games"][0]["manifest"] = "https://mewgenics.coopmods.com/update/manifest.json"
+        with open(games_in, "w", encoding="utf-8") as f:
+            json.dump(doc, f)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(publish.main(["--exe", self.exe, "--out", self.out, "--games-in", games_in, "--dry-run"]), 1)
+        self.assertIn("REFUSED: games.json would name coopmods.com, the server's old name", err.getvalue())
+        self.assertFalse(os.path.exists(self.out))
+        self.assertFalse(os.path.exists(self.out + ".sig"))
+
 
 class Release(unittest.TestCase):
     """Release N is "N.0.0" (#24, docs/SPEC.md "Versions"); v1 is the first after the field's 0.1.0."""
@@ -558,6 +605,8 @@ class Upload(unittest.TestCase):
         self.assertLess(sig_mv, games_mv)
         self.assertLess(games_scp, games_mv)
         self.assertEqual(s.files[publish.REMOTE + "/launcher/" + publish.EXE_NAME], self.data)
+        # #74: what went up from the checked-in list does not name the server's old name
+        self.assertNotIn("coopmods.com", s.files[publish.REMOTE + "/games.json"].decode().lower())
         self.assertEqual(json.loads(s.files[publish.REMOTE + "/games.json"]), load(self.out))
         self.assertTrue(signing.verify_bytes(s.files[publish.REMOTE + "/games.json"],
                                              s.files[publish.REMOTE + "/games.json.sig"], [TEST_PUB]))
@@ -804,12 +853,17 @@ class Signing(unittest.TestCase):
 # Written out from docs/SPEC.md "Dev channel" and site/README.md, not read from tools/publish.py.
 DEV_REMOTE = "/opt/downloads/ffb-coop-site/dev"
 DEV_GAMES_URL = "https://ffbcoop.com/dev/games.json"
-DEV_OLD_GAMES_URL = "https://coopmods.com/dev/games.json"
-# The launcher and manifest URLs stay on coopmods.com (#35): dev exe 2.0.1 sends the dev password only to URLs
-# starting with its login prefix, "https://coopmods.com/dev/" (src/channel.cpp kDev at 95411e0~1).
-DEV_LOGIN_PREFIX_201 = "https://coopmods.com/dev/"
-DEV_LAUNCHER_URL = "https://coopmods.com/dev/launcher/FFB%20Co-op%20-%20dev.exe"
-DEV_MANIFEST_URL = "https://coopmods.com/dev/mewgenics/manifest.json"
+# The launcher and manifest URLs are on ffbcoop.com (#74): a dev exe sends the dev password only to URLs starting
+# with its login prefix, "https://ffbcoop.com/dev/" (src/channel.cpp kDev), and fetches a URL exactly as written.
+DEV_LOGIN_PREFIX = "https://ffbcoop.com/dev/"
+DEV_LAUNCHER_URL = "https://ffbcoop.com/dev/launcher/FFB%20Co-op%20-%20dev.exe"
+DEV_MANIFEST_URL = "https://ffbcoop.com/dev/mewgenics/manifest.json"
+# The same server under its old name (#35). It still answers, so the dev gate is checked there; no list we publish
+# names it, and the dev password is never sent there (#74).
+OLD_NAME = "coopmods.com"
+OLD_DEV_GAMES_URL = "https://coopmods.com/dev/games.json"
+OLD_DEV_LAUNCHER_URL = "https://coopmods.com/dev/launcher/FFB%20Co-op%20-%20dev.exe"
+OLD_DEV_MANIFEST_URL = "https://coopmods.com/dev/mewgenics/manifest.json"
 
 
 class DevServer(FakeServer):
@@ -973,10 +1027,9 @@ class Dev(unittest.TestCase):
         self.assertTrue(first_scp > 0 and s.https[0] == DEV_GAMES_URL)
         self.assertIn(DEV_MANIFEST_URL, s.https)
         self.assertIn(DEV_LAUNCHER_URL, s.https)
-        self.assertIn(DEV_OLD_GAMES_URL, s.https)
-        # the no-login check covers the name 2.0.2+ reads first too, not only the one written in games.json
-        self.assertIn("https://ffbcoop.com/dev/launcher/FFB%20Co-op%20-%20dev.exe", s.https)
-        self.assertIn("https://ffbcoop.com/dev/mewgenics/manifest.json", s.https)
+        # the no-login check covers the server's old name too, though no list names it (#74): the same folder
+        for url in (OLD_DEV_GAMES_URL, OLD_DEV_GAMES_URL + ".sig", OLD_DEV_LAUNCHER_URL, OLD_DEV_MANIFEST_URL):
+            self.assertIn(url, s.https)
 
     def with_password_server(self, stale=None):
         """http_status as the live gate with the dev password set: 401 without a login, and with it the server's
@@ -988,45 +1041,132 @@ class Dev(unittest.TestCase):
             if not login:
                 return self.server.http_status(url)
             logged.append(url)
-            if url in (DEV_GAMES_URL, DEV_OLD_GAMES_URL):
-                if stale and url.startswith(stale):
+            if url == DEV_GAMES_URL:
+                if stale:
                     return 200, b'{"old": true}'
                 return 200, self.server.files[DEV_REMOTE + "/games.json"]
             raise AssertionError(f"unexpected login request {url}")
         return answer, logged
 
-    def test_read_back_with_the_password_on_both_names(self):
+    def test_read_back_with_the_password_on_ffbcoop_only(self):
+        # #74: the password goes to ffbcoop.com/dev/ and nowhere else, here as in the dev exe -- never to the
+        # server's old name (with_password_server fails on any other URL asked with the login).
         answer, logged = self.with_password_server()
         with mock.patch.object(publish, "http_status", side_effect=answer):
             self.assertEqual(self.main(), 0)
-        self.assertEqual(logged, [DEV_GAMES_URL, DEV_OLD_GAMES_URL])
+        self.assertEqual(logged, [DEV_GAMES_URL])
 
-    def test_read_back_stale_on_the_name_2_0_1_reads_refused(self):
-        answer, _ = self.with_password_server(stale="https://coopmods.com/")
+    def test_read_back_stale_refused(self):
+        answer, _ = self.with_password_server(stale=True)
         with mock.patch.object(publish, "http_status", side_effect=answer):
             self.assertEqual(self.main(), 1)
 
-    def test_every_dev_url_gets_the_password_from_a_2_0_1_exe(self):
-        # #35: 2.0.1 got HTTP 401 on a launcher URL on ffbcoop.com and could not self-update.
+    def test_every_dev_url_is_where_the_dev_exe_sends_the_password(self):
+        # #74: a dev exe fetches a URL exactly as written and sends the password under its login prefix only, so a
+        # launcher or manifest URL anywhere else answers it 401 (as 2.0.1 got on ffbcoop.com before #35's fix).
         self.assertEqual(self.main(), 0)
         games = json.loads(self.server.files[DEV_REMOTE + "/games.json"])
         urls = [games["launcher"]["url"]] + [g["manifest"] for g in games["games"]]
         for url in urls:
-            self.assertTrue(url.startswith(DEV_LOGIN_PREFIX_201), url)
+            self.assertTrue(url.startswith(DEV_LOGIN_PREFIX), url)
 
-    def test_no_exe_moves_a_live_ffbcoop_launcher_url_to_coopmods(self):
-        live = self.live_dev("1.0.3")
-        live["launcher"]["url"] = "https://ffbcoop.com/dev/launcher/FFB%20Co-op%20-%20dev.exe"   # as 2.0.2 went up
-        self.server.files[DEV_REMOTE + "/games.json"] = publish.dumps(live).encode()
+    def live_dev_before_74(self, version):
+        """The live dev games.json as it was before #74: the launcher and Mewgenics' manifest under the server's old
+        name. Written by hand: publish.py no longer builds such a file."""
+        launcher = {"version": version, "url": OLD_DEV_LAUNCHER_URL, "sha256": "0" * 64, "size": 1}
+        games = copy.deepcopy(load(publish.DEV_GAMES_IN)["games"])
+        for g in games:
+            if g["id"] == "mewgenics":
+                g["manifest"] = OLD_DEV_MANIFEST_URL
+        doc = {"schema": 1, "signed_as": "dev games.json", "launcher": launcher, "games": games}
+        self.assertEqual(publish.validate_games_json(doc), [])
+        self.server.files[DEV_REMOTE + "/games.json"] = publish.dumps(doc).encode()
+        return doc
+
+    def test_no_exe_moves_a_live_list_from_the_old_name_to_ffbcoop(self):
+        # #74: the list that is live today names coopmods.com twice. --no-exe keeps the live dev exe (its version,
+        # sha256 and size) and puts up the same list with both URLs on ffbcoop.com.
+        live = self.live_dev_before_74("1.0.3")
+        self.assertIn(OLD_NAME, self.server.files[DEV_REMOTE + "/games.json"].decode())
         self.assertEqual(self.main("--no-exe", exe=False), 0)
-        games = json.loads(self.server.files[DEV_REMOTE + "/games.json"])
+        text = self.server.files[DEV_REMOTE + "/games.json"].decode()
+        games = json.loads(text)
         self.assertEqual(games["launcher"], dict(live["launcher"], url=DEV_LAUNCHER_URL))
+        self.assertEqual([g["manifest"] for g in games["games"]], [DEV_MANIFEST_URL])
+        self.assertNotIn(OLD_NAME, text.lower())
+        self.assertNotIn(DEV_REMOTE + "/launcher/FFB Co-op - dev.exe", self.server.files)   # the exe was not touched
 
-    def test_dev_launcher_url_on_ffbcoop_refused(self):
-        with mock.patch.object(publish, "DEV_LAUNCHER_URL",
-                               "https://ffbcoop.com/dev/launcher/FFB%20Co-op%20-%20dev.exe"):
-            self.assertEqual(self.main(), 1)
+    def test_new_exe_over_a_live_list_from_the_old_name_accepted(self):
+        # #74: the live comparison is of versions and bytes, never of URLs, so the change of name does not stop it.
+        self.live_dev_before_74("1.0.0")
+        self.assertEqual(self.main(), 0)
+        self.assertNotIn(OLD_NAME, self.server.files[DEV_REMOTE + "/games.json"].decode().lower())
+
+    def test_dev_launcher_url_not_under_the_login_prefix_refused(self):
+        for url in (OLD_DEV_LAUNCHER_URL,                                              # the old name (#74)
+                    "https://ffbcoop.com/launcher/FFB%20Co-op%20-%20dev.exe",          # the public folder
+                    "https://www.ffbcoop.com/dev/launcher/FFB%20Co-op%20-%20dev.exe",
+                    "https://mewgenics.ffbcoop.com/dev/launcher/FFB%20Co-op%20-%20dev.exe"):
+            err = io.StringIO()
+            with self.subTest(url=url), mock.patch.object(publish, "DEV_LAUNCHER_URL", url), \
+                    contextlib.redirect_stderr(err):
+                self.assertEqual(self.main(), 1)
+                self.assertIn("REFUSED", err.getvalue())
         self.assertFalse([c for c in self.server.cmds if c[0] == "scp"])
+
+    def dev_games_in(self, manifest):
+        """A dev games list whose one game reads `manifest`; -> its path."""
+        doc = load(publish.DEV_GAMES_IN)
+        doc["games"] = [dict(g, manifest=manifest) for g in doc["games"] if g["id"] == "mewgenics"]
+        path = os.path.join(self.tmp.name, "named-dev-games.json.in")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(doc, f)
+        return path
+
+    def test_dev_list_naming_the_old_name_refused(self):
+        # #74: the manifest URL as it was until now, and the name in other letter cases and under other hosts.
+        for url in (OLD_DEV_MANIFEST_URL, "https://CoopMods.COM/dev/mewgenics/manifest.json",
+                    "https://mewgenics.coopmods.com/update/manifest.json", "https://www.coopmods.com/m/manifest.json"):
+            for extra in ((), ("--dry-run",)):
+                err = io.StringIO()
+                with self.subTest(url=url, extra=extra), contextlib.redirect_stderr(err), \
+                        mock.patch.object(publish, "fetch_live_dev_games", return_value=None):
+                    self.assertEqual(self.main("--games-in", self.dev_games_in(url), *extra, package=False), 1)
+                    self.assertIn("would name coopmods.com, the server's old name", err.getvalue())
+                    self.assertFalse(os.path.exists(os.path.join(self.out, "games.json")))
+        self.assertFalse([c for c in self.server.cmds if c[0] == "scp" or c[-1].startswith("mv ")])
+
+    def test_package_file_naming_the_old_name_refused(self):
+        with open(os.path.join(self.pkg, "coopmods.com.txt"), "wb") as f:
+            f.write(b"x")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(self.main(), 1)
+        self.assertIn("mewgenics's manifest would name coopmods.com", err.getvalue())
+        self.assertFalse([c for c in self.server.cmds if c[0] == "scp"])
+
+    def test_what_a_dev_publish_puts_up_does_not_name_the_old_name(self):
+        # #74: every list a dev publish writes -- games.json and the package's manifest -- as it is on the server
+        # afterwards, from the checked-in dev list with every game in it.
+        tab = {"signed_as": "theyarebillions manifest", "version": "1", "files": []}
+        with tempfile.TemporaryDirectory() as d:
+            m = os.path.join(d, "manifest.json")
+            with open(m, "w", encoding="utf-8") as f:
+                json.dump(tab, f)
+            signing.sign_file(m, signing.load_private_key())
+            pages = {TAB_DEV_MANIFEST_URL: open(m, "rb").read(), TAB_DEV_MANIFEST_URL + ".sig": open(m + ".sig", "rb").read()}
+
+        def answer(url, login=None, timeout=20):
+            if url in pages:
+                return 200, pages[url]
+            return self.server.http_status(url, login, timeout)
+        with mock.patch.object(publish, "http_status", side_effect=answer):
+            self.assertEqual(self.main(real_games=True), 0)
+        lists = [p for p in self.server.files if p.startswith(DEV_REMOTE + "/") and p.endswith(".json")]
+        self.assertEqual(sorted(lists), [DEV_REMOTE + "/games.json", DEV_REMOTE + "/mewgenics/manifest.json"])
+        for p in lists:
+            self.assertNotIn(OLD_NAME, self.server.files[p].decode().lower(), p)
+        self.assertEqual(len(json.loads(self.server.files[DEV_REMOTE + "/games.json"])["games"]), 2)
 
     def test_gate_not_up_refused_before_any_upload(self):
         self.server.gate = False
@@ -1097,7 +1237,7 @@ class Dev(unittest.TestCase):
             logged.append(url)
             if url in pages:
                 return 200, pages[url]
-            if url in (DEV_GAMES_URL, DEV_OLD_GAMES_URL):
+            if url == DEV_GAMES_URL:
                 return 200, self.server.files[DEV_REMOTE + "/games.json"]
             raise AssertionError(f"unexpected login request {url}")
         return mock.patch.object(publish, "http_status", side_effect=answer), logged
@@ -1172,6 +1312,43 @@ class Dev(unittest.TestCase):
     def test_no_exe_without_live_refused(self):
         self.assertEqual(self.main("--no-exe", exe=False), 1)
 
+    def test_no_exe_alone_puts_up_a_changed_games_list(self):
+        # #74: the dev list changes (its URLs move to ffbcoop.com) while the dev exe and the packages stay as they
+        # are. --no-exe alone uploads the new games.json and its .sig, and nothing else.
+        live = self.live_dev_before_74("1.0.3")
+        self.server.files[DEV_REMOTE + "/mewgenics/manifest.json"] = b"{}"   # live; not read without the password
+        before = dict(self.server.files)
+        self.assertEqual(self.main("--no-exe", exe=False, package=False), 0)
+        f = self.server.files
+        games = json.loads(f[DEV_REMOTE + "/games.json"])
+        self.assertEqual(games["launcher"], dict(live["launcher"], url=DEV_LAUNCHER_URL))
+        self.assertEqual([g["manifest"] for g in games["games"]], [DEV_MANIFEST_URL])
+        self.assertNotIn(OLD_NAME, f[DEV_REMOTE + "/games.json"].decode().lower())
+        self.assertTrue(signing.verify_bytes(f[DEV_REMOTE + "/games.json"], f[DEV_REMOTE + "/games.json.sig"], [TEST_PUB]))
+        changed = sorted(p for p in f if f[p] != before.get(p))
+        self.assertEqual(changed, [DEV_REMOTE + "/games.json", DEV_REMOTE + "/games.json.sig"])
+        self.assertEqual(len([c for c in self.server.cmds if c[0] == "scp"]), 2)
+        s = self.server
+        mv = lambda tail: s.index(lambda c: c[-1].startswith("mv -f ") and c[-1].endswith(tail + "'"))
+        self.assertLess(mv("/dev/games.json.sig"), mv("/dev/games.json"))
+        # the gate was checked first, and afterwards both names of the server without a login
+        self.assertEqual(s.https[0], DEV_GAMES_URL)
+        self.assertIn(OLD_DEV_GAMES_URL, s.https)
+
+    def test_no_exe_alone_with_nothing_changed_refused(self):
+        self.live_dev("1.0.3")   # the live list is what the checked-in list builds: all games, as real_games gives
+        self.server.files[DEV_REMOTE + "/mewgenics/manifest.json"] = b"{}"
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(self.main("--no-exe", exe=False, package=False, real_games=True), 1)
+        self.assertIn("nothing to publish", err.getvalue())
+        self.assertFalse([c for c in self.server.cmds if c[0] == "scp" or c[-1].startswith("mv ")])
+
+    def test_no_exe_alone_refused_while_a_listed_dev_manifest_is_not_live(self):
+        self.live_dev_before_74("1.0.3")   # and no mewgenics/manifest.json on the server
+        self.assertEqual(self.main("--no-exe", exe=False, package=False), 1)
+        self.assertFalse([c for c in self.server.cmds if c[0] == "scp"])
+
     def test_package_for_a_public_manifest_refused(self):
         games_in = os.path.join(self.tmp.name, "dev-games.json.in")
         with open(games_in, "w") as f:
@@ -1221,12 +1398,17 @@ class Dev(unittest.TestCase):
             publish.check_no_dev_urls(doc)
 
     def test_public_games_json_pointing_at_dev_on_the_old_name_refused(self):
-        # #35: the dev channel moved to ffbcoop.com, and coopmods.com/dev/ is the same folder under the old name.
+        # #35: coopmods.com/dev/ is the same folder under the server's old name. #74: no list names that name at all,
+        # so the public list is refused when it is built, before the dev-channel check is reached.
+        games_in = copy.deepcopy(GAMES_IN)
+        games_in["games"][0]["manifest"] = OLD_DEV_MANIFEST_URL
+        with self.assertRaises(publish.Refused) as r:
+            publish.build_games_json(games_in, fake_exe((1, 0, 0, 0)))
+        self.assertIn("would name coopmods.com", str(r.exception))
         doc = publish.build_games_json(copy.deepcopy(GAMES_IN), fake_exe((1, 0, 0, 0)))
-        for url in ("https://coopmods.com/dev/mewgenics/manifest.json", "https://ffbcoop.com/dev/x/manifest.json"):
-            with self.subTest(url=url), self.assertRaises(publish.Refused):
-                doc["games"][0]["manifest"] = url
-                publish.check_no_dev_urls(doc)
+        doc["games"][0]["manifest"] = "https://ffbcoop.com/dev/x/manifest.json"
+        with self.assertRaises(publish.Refused):
+            publish.check_no_dev_urls(doc)
 
     def test_public_urls_are_on_ffbcoop(self):
         # #35, from the issue: the games.json publish.py writes names ffbcoop.com for the launcher.
