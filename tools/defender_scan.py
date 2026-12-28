@@ -31,7 +31,8 @@ VM_TOOLS = os.environ.get("FFB_VM_TOOLS", "/Volumes/dev/projects/mini-vms/tools"
 STATE_DIR = os.environ.get("FFB_SCAN_STATE", "/Volumes/dev/data/ffb-coop-launcher-scan")
 EST_MIN = 5            # the booking's estimate: a VM start is not counted in it
 MAX_WAIT_MIN = 60      # how long to stand in vmbook's line
-RUN_MIN = 20           # then how long the VM's start and the scan may take
+RUN_MIN = 20           # then how long the VM's start and all tries may take
+TRIES, TRY_S = 3, 150  # a scan takes about 10 s, 30 s more when the definitions update is tried again
 
 CLEAN, FLAGGED, NOT_SCANNED = "clean", "flagged", "not scanned"
 EXIT = {CLEAN: 0, FLAGGED: 1, NOT_SCANNED: 2}
@@ -74,12 +75,31 @@ def scan_verdict(report, sha256):
 
 
 def vm_command(who):
-    """The command that books the VM and runs defender_scan.ps1 there; the file goes on its standard input."""
-    with open(PS1, encoding="utf-8") as f:
-        script = base64.b64encode(f.read().encode("utf-16-le")).decode("ascii")
+    """The command that books the VM and scans there (booked, below); the file goes on its standard input."""
     return [os.path.join(VM_TOOLS, "vmbook"), "run", "--light", "--est", str(EST_MIN), "--max-wait", str(MAX_WAIT_MIN),
             "--who", f"FFB Co-op/{who}", "--what", "launcher Defender scan", "--",
-            os.path.join(VM_TOOLS, "win11-ssh"), f"powershell -NoProfile -NonInteractive -EncodedCommand {script}"]
+            sys.executable, os.path.abspath(__file__), "--booked"]
+
+
+def booked(data64):
+    """Inside the booking: runs defender_scan.ps1 in the VM with the file (base64) on its standard input and prints its
+    report. -> 0, or 1 without a report. Now and then the VM never gets the end of its input and waits for ever (2 of 48
+    tries, 2026-12-28), so a try has a time limit and one that brought no report is made again. A report is never asked
+    for twice, whatever it says."""
+    with open(PS1, encoding="utf-8") as f:
+        script = base64.b64encode(f.read().encode("utf-16-le")).decode("ascii")
+    cmd = [os.path.join(VM_TOOLS, "win11-ssh"), f"powershell -NoProfile -NonInteractive -EncodedCommand {script}"]
+    for n in range(1, TRIES + 1):
+        try:
+            out = subprocess.run(cmd, input=data64, stdout=subprocess.PIPE, text=True, encoding="utf-8",
+                                 errors="replace", timeout=TRY_S).stdout
+        except subprocess.TimeoutExpired:
+            out = ""
+        if "FFBSCAN " in out:
+            print(out, flush=True)
+            return 0
+        print(f"defender_scan: try {n} of {TRIES} brought no report from the VM", file=sys.stderr, flush=True)
+    return 1
 
 
 def run_in_vm(data, who):
@@ -198,11 +218,14 @@ def run(argv):
     what = ap.add_mutually_exclusive_group(required=True)
     what.add_argument("file", nargs="?", help="the file to scan")
     what.add_argument("--live", action="store_true", help="scan the published launcher and keep the result")
+    what.add_argument("--booked", action="store_true", help=argparse.SUPPRESS)   # internal: inside the vmbook booking
     what.add_argument("--status", action="store_true", help="print the last --live result; exit 2 without a scan today")
     ap.add_argument("--if-due", action="store_true", help="--live: only when no scan has completed today")
     a = ap.parse_args(argv)
     if a.if_due and not a.live:
         ap.error("--if-due only goes with --live")
+    if a.booked:
+        return booked(sys.stdin.read())
     now = datetime.datetime.now().astimezone()
     if a.file:
         with open(a.file, "rb") as f:

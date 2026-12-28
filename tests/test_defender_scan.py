@@ -88,30 +88,49 @@ class ScanBytes(unittest.TestCase):
                 r = self.scan(**kw)
                 self.assertEqual((r["verdict"], r["sha256"]), (ds.NOT_SCANNED, SHA))
 
-    @unittest.skipIf(os.name == "nt", "the scan is started from magto-mini; the stand-in vmbook is a shell script")
-    def test_the_bytes_and_the_vm_script_reach_the_booked_command(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "vmbook")
-            with open(os.path.join(tmp, "answer"), "w") as f:
-                f.write(answer(report())[1])
-            with open(path, "w") as f:
-                f.write(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{tmp}/args"\ncat > "{tmp}/stdin"\n'
-                        f'cat "{tmp}/answer"\n')
-            os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
-            with mock.patch.object(ds, "VM_TOOLS", tmp):
-                self.assertEqual(ds.scan_bytes(DATA)["verdict"], ds.CLEAN)
-            with open(os.path.join(tmp, "stdin")) as f:
-                self.assertEqual(base64.b64decode(f.read()), DATA)
-            with open(os.path.join(tmp, "args")) as f:
-                args = f.read().splitlines()
-        self.assertEqual(args[:2], ["run", "--light"])
-        script = base64.b64decode(args[-1].split(" ")[-1]).decode("utf-16-le")
-        code = [l for l in script.splitlines() if not l.lstrip().startswith("#")]   # the comments name the flag too
-        scans = [l for l in code if "'-Scan'" in l]
-        self.assertEqual(len(scans), 2)   # the file and the control
-        for l in scans:
-            self.assertIn("'-DisableRemediation'", l)
-        self.assertTrue([l for l in code if "'-SignatureUpdate'" in l])
+    @unittest.skipIf(os.name == "nt", "the scan is started from magto-mini; the stand-ins are shell scripts")
+    def test_the_bytes_and_the_vm_script_reach_the_vm_and_a_lost_try_is_made_again(self):
+        # vmbook runs what follows its "--"; win11-ssh keeps what it gets and answers from the file for its try, if any.
+        for tries, want in ((["", "good"], ds.CLEAN), (["hang", "good"], ds.CLEAN), (["bad", "good"], ds.FLAGGED),
+                            (["", "", "", "good"], ds.NOT_SCANNED)):
+            with self.subTest(tries=tries), tempfile.TemporaryDirectory() as tmp:
+                def write(name, text):
+                    path = os.path.join(tmp, name)
+                    with open(path, "w") as f:
+                        f.write(text)
+                    os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
+                write("good", answer(report())[1])
+                write("bad", answer(report(scan_exit=2, scan_text=threat("Trojan:Win32/Yomal!rfn")))[1])
+                write("hang", "")
+                for n, name in enumerate(tries, 1):
+                    write(f"try{n}", name)
+                write("n", "0")
+                write("vmbook", '#!/bin/sh\necho "$2" > "$FFB_VM_TOOLS/kind"\n'
+                                'while [ "$1" != -- ]; do shift; done; shift; exec "$@"\n')
+                write("win11-ssh", '#!/bin/sh\ncd "$FFB_VM_TOOLS"; n=$(($(cat n) + 1)); echo $n > n\n'
+                                   'printf "%s" "$1" > cmd; cat > stdin; t=$(cat try$n)\n'
+                                   '[ "$t" = hang ] && exec sleep 30\n[ -n "$t" ] && cat "$t"; exit 0\n')
+                # The time limit of a try is read in a child process, so a copy of the tool with a short one runs.
+                for name in ("defender_scan.py", "defender_scan.ps1"):
+                    with open(os.path.join(os.path.dirname(ds.PS1), name), encoding="utf-8") as f:
+                        write(name, f.read().replace("TRIES, TRY_S = 3, 150", "TRIES, TRY_S = 3, 2"))
+                with mock.patch.dict(os.environ, {"FFB_VM_TOOLS": tmp}), mock.patch.object(ds, "VM_TOOLS", tmp), \
+                        mock.patch.object(ds, "__file__", os.path.join(tmp, "defender_scan.py")):
+                    self.assertEqual(ds.scan_bytes(DATA)["verdict"], want)
+
+                def read(name):
+                    with open(os.path.join(tmp, name)) as f:
+                        return f.read()
+                self.assertEqual(int(read("n")), {ds.CLEAN: 2, ds.FLAGGED: 1, ds.NOT_SCANNED: 3}[want])
+                self.assertEqual(base64.b64decode(read("stdin")), DATA)
+                self.assertEqual(read("kind").strip(), "--light")
+                script = base64.b64decode(read("cmd").split(" ")[-1]).decode("utf-16-le")
+                code = [l for l in script.splitlines() if not l.lstrip().startswith("#")]   # comments name the flag too
+                scans = [l for l in code if "'-Scan'" in l]
+                self.assertEqual(len(scans), 2)   # the file and the control
+                for l in scans:
+                    self.assertIn("'-DisableRemediation'", l)
+                self.assertTrue([l for l in code if "'-SignatureUpdate'" in l])
 
 
 class Live(unittest.TestCase):
