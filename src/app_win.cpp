@@ -102,13 +102,17 @@ public:
         if (!CreateProcessW(wexe.c_str(), mutable_cmd.data(), nullptr, nullptr, FALSE,
                             env.empty() ? 0 : CREATE_UNICODE_ENVIRONMENT,
                             env.empty() ? nullptr : &env[0], wdir.c_str(), &si, &pi)) {
-            *why = "error " + std::to_string(GetLastError());
+            start_error_ = GetLastError();
+            *why = "error " + std::to_string(start_error_);
             return false;
         }
+        start_error_ = 0;
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
         return true;
     }
+
+    unsigned long start_error() override { return start_error_; }
 
     void wait_key() override {
         std::fflush(stdout);
@@ -210,6 +214,7 @@ private:
     NoNet      no_net_;
     bool       offline_;
     MirrorNet  mirror_;
+    DWORD      start_error_ = 0;
 };
 
 std::wstring self_path() {

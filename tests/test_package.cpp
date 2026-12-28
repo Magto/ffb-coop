@@ -16,6 +16,7 @@
 #include <fstream>
 #include <map>
 #include <string>
+#include <system_error>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -120,6 +121,19 @@ struct Sandbox {
     ~Sandbox() { std::error_code ec; fs::remove_all(root.parent_path(), ec); }
     std::string dir() const { return pkg.u8string(); }
 };
+
+// update_package with the test's own rename (#80). The second overload is taken
+// only against the code from before #80, which has no such parameter: this file
+// then still compiles, and the checks that need the rename fail.
+template <class Rename>
+auto update_with(const Rename& rename, const std::string& dir, FakeNet& net, int)
+    -> decltype(ffb::update_package(dir, kManifestUrl, kGame, "", net, nullptr, ffb_test::test_keys(), rename)) {
+    return ffb::update_package(dir, kManifestUrl, kGame, "", net, nullptr, ffb_test::test_keys(), rename);
+}
+template <class Rename>
+ffb::PackageResult update_with(const Rename&, const std::string& dir, FakeNet& net, long) {
+    return ffb::update_package(dir, kManifestUrl, kGame, "", net, nullptr, ffb_test::test_keys());
+}
 
 const F kLoader{"mewcoop_loader.exe", "loader v76 bytes", true};
 const F kDll{"mewcoop.dll", std::string(3000, 'd') + "dll v76", true};
@@ -396,8 +410,35 @@ int main() {
         const ffb::PackageResult r = ffb::update_package(sb.dir(), kManifestUrl, kGame, "", net, nullptr, ffb_test::test_keys());
         CHECK(r.outcome == ffb::PackageOutcome::Failed);
         CHECK(r.reason.find("could not replace " + kDll.name) != std::string::npos);
+        CHECK(r.reason.find(") -- is the game running?") != std::string::npos);   // a real error, not 225
         CHECK(fs::is_directory(sb.pkg / kDll.name / "held"));
         CHECK(read_file(sb.pkg / kLoader.name) == kLoader.content);
+        CHECK(no_staged_files(sb.pkg));
+    }
+
+    std::puts("a file that cannot be replaced (#80): error 225 names the virus scanner, any other asks about the game");
+    for (int code : {225, 5, 32, 226}) {
+        // kDll and kSwf are refused with `code`, kLoader is really renamed.
+        const auto refuse = [code](const fs::path& from, const fs::path& to) {
+            std::error_code ec;
+            if (to.filename() != kLoader.name) return std::error_code(code, std::system_category());
+            fs::rename(from, to, ec);
+            return ec;
+        };
+        const std::string end = code == 225
+            ? " -- a virus scanner on this PC blocked it"
+            : " (" + std::system_category().message(code) + ") -- is the game running?";
+        Sandbox sb("blocked");
+        fs::create_directories(sb.pkg);
+        write_file(sb.pkg / kDll.name, "dll v75");
+        write_file(sb.pkg / kSwf.name, "swf v75");
+        FakeNet net = serving({kLoader, kDll, kSwf});
+        const ffb::PackageResult r = update_with(refuse, sb.dir(), net, 0);
+        CHECK(r.outcome == ffb::PackageOutcome::Failed);
+        CHECK(r.reason == "could not replace " + kDll.name + end);                                    // required
+        CHECK(r.warnings.size() == 1 && r.warnings[0] == "could not replace " + kSwf.name + end);     // optional
+        CHECK(read_file(sb.pkg / kLoader.name) == kLoader.content);
+        CHECK(read_file(sb.pkg / kDll.name) == "dll v75" && read_file(sb.pkg / kSwf.name) == "swf v75");
         CHECK(no_staged_files(sb.pkg));
     }
 

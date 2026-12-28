@@ -205,12 +205,13 @@ private:
 
 public:
     bool move_replace(const std::wstring& from, const std::wstring& to) override {
-        if (MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING)) return true;
-        const DWORD err = GetLastError();
-        warn("self-update: could not move " + narrow(from) + " to " + narrow(to) + " (error " +
-             std::to_string(err) + ")");
-        return false;
+        const BOOL ok = MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING);
+        move_error_ = ok ? 0 : GetLastError();
+        return ok != 0;
     }
+
+    unsigned long move_error() override { return move_error_; }
+    std::string path_text(const std::wstring& path) override { return narrow(path); }
 
     void remove(const std::wstring& path) override {
         if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return;
@@ -254,6 +255,7 @@ public:
     void warn(const std::string& line) override { std::fprintf(stderr, "%s\n", line.c_str()); }
 
 private:
+    DWORD move_error_    = 0;
     DWORD restart_error_ = 0;
 };
 

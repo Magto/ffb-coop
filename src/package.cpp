@@ -13,6 +13,7 @@
 
 #include "json.hpp"
 #include "plain_name.h"
+#include "scanner_block.h"
 
 namespace fs = std::filesystem;
 
@@ -219,10 +220,16 @@ std::string sibling_url(const std::string& manifest_url, const std::string& name
     return base + percent_encode(name);
 }
 
+std::error_code rename_file(const fs::path& from, const fs::path& to) {
+    std::error_code ec;
+    fs::rename(from, to, ec);
+    return ec;
+}
+
 PackageResult update_package(const std::string& package_dir, const std::string& manifest_url,
                              const std::string& game_id, const std::string& required_launcher, Net& net,
                              std::FILE* log,
-                             const TrustedKeys& keys) {
+                             const TrustedKeys& keys, const RenameFile& rename) {
     PackageResult res;
 
     // --- 1. the manifest ---
@@ -338,15 +345,17 @@ PackageResult update_package(const std::string& package_dir, const std::string& 
     for (auto& w : wants) {
         if (!w.fetched) continue;
         const ManifestFile& f = *w.file;
-        fs::rename(w.staged, w.local, ec);
+        ec = rename(w.staged, w.local);
         if (!ec) {
             res.updated.push_back(f.name);
             say(log, "[+] %s updated", f.name);
             continue;
         }
-        // The game holding the file open is the realistic cause. The old file
-        // stays where it was.
-        const std::string why = "could not replace " + f.name + " (" + ec.message() + ") -- is the game running?";
+        // The game holding the file open is the realistic cause, unless Windows
+        // says a virus scanner blocked it (#80). The old file stays where it was.
+        const std::string why = "could not replace " + f.name +
+            (scanner_blocked(ec) ? std::string(kScannerBlockedIt)
+                                 : " (" + ec.message() + ") -- is the game running?");
         std::error_code rm;
         fs::remove(w.staged, rm);
         say(log, "[!] %s", why);

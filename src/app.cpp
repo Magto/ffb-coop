@@ -26,6 +26,7 @@
 #include "finder.h"
 #include "games.h"
 #include "package.h"
+#include "scanner_block.h"
 
 #include <filesystem>
 #include <fstream>
@@ -124,7 +125,9 @@ int start_launcher(const AppInput& in, AppIo& io, const GameEntry& game) {
     io.out("Starting " + game.name + " with co-op: " + game.launcher);
     std::string why;
     if (!io.start_process(launcher, cmdline, dir, game.steam_appid, &why))
-        return error_screen(io, {"Could not start " + launcher + " (" + why + ")"});
+        return error_screen(io, {"Could not start " + launcher +
+                                 (scanner_blocked(io.start_error()) ? std::string(kScannerBlockedIt)
+                                                                    : " (" + why + ")")});
     return 0;
 }
 

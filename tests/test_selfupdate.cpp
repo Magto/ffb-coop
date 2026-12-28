@@ -90,6 +90,14 @@ struct RefusedIo : FakeIo {
     unsigned long restart_error() { return error; }
 };
 
+// #80: Windows refuses move number `n` with a known error code. No `override`
+// here either, for the same reason.
+struct MoveRefusedIo : FakeIo {
+    unsigned long error;
+    MoveRefusedIo(int n, unsigned long e) : error(e) { fail_move_no = n; }
+    unsigned long move_error() { return error; }
+};
+
 LauncherBlock block(const std::string& version) {
     LauncherBlock b;
     b.version = version;
@@ -332,6 +340,30 @@ int main() {
                                 std::to_string(e) + ")" &&
               io.warnings[1] == "self-update: the new exe would not start -- the old one is back, "
                                 "carrying on as 0.1.0");
+    }
+
+    // --- #80: a move refused with error 225 names the virus scanner too; every
+    // other code keeps "(error N)" ---
+    {
+        const std::string aside = "self-update: could not move C:\\Games\\Mewgenics\\FFB Co-op.exe to "
+                                  "C:\\Games\\Mewgenics\\FFB Co-op.old.exe";
+        const std::string in_place = "self-update: could not move C:\\Games\\Mewgenics\\FFB Co-op.exe.new to "
+                                     "C:\\Games\\Mewgenics\\FFB Co-op.exe";
+        struct Case { unsigned long error; std::string end; };
+        const Case cases[] = {{225, " -- a virus scanner on this PC blocked it"},
+                              {2, " (error 2)"}, {5, " (error 5)"}, {32, " (error 32)"}, {226, " (error 226)"}};
+        for (const Case& c : cases) {
+            MoveRefusedIo first(1, c.error);
+            CHECK(self_update(block("0.2.0"), v(0, 1, 0), first) == SelfUpdateOutcome::Failed);
+            CHECK(untouched(first));
+            CHECK(first.warnings.size() == 2 && first.warnings[0] == aside + c.end &&
+                  first.warnings[1] == "self-update: could not move the running exe aside -- carrying on as 0.1.0");
+            MoveRefusedIo second(2, c.error);
+            CHECK(self_update(block("0.2.0"), v(0, 1, 0), second) == SelfUpdateOutcome::Failed);
+            CHECK(untouched(second));
+            CHECK(second.warnings.size() == 2 && second.warnings[0] == in_place + c.end &&
+                  second.warnings[1] == "self-update: could not put the new exe in place -- carrying on as 0.1.0");
+        }
     }
 
     // --- the sweep deletes the .old.exe a previous update left ---

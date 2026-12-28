@@ -41,6 +41,9 @@ The same exe serves every game. There is no Steam lookup and no game menu: the f
    current does not update again, and one that fails to replace itself carries on as it is. When
    Windows refuses to start the new exe with error 225 (blocked as a virus or unwanted software), the
    warning says that a virus scanner blocked the update and that the old version is still running (#75).
+   The same goes for a file move in the update, for a package file that cannot be replaced (step 4) and
+   for a package launcher that will not start (step 5): with error 225 the line names the file and says
+   that a virus scanner blocked it (#80).
 3. **Find the game.** Look in the game folder for the `exe` of every entry in `games`
    (case-insensitive, the folder itself only, no subfolders).
    - **Exactly one match** — that is the game. Carry on.
