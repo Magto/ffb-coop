@@ -25,6 +25,9 @@ What it does, in order, and what makes it refuse:
    manifest and its .sig, and refuses unless each is signed by a trusted key and says "signed_as":
    "<id> manifest" (#23): a launcher from #23 on refuses any other, so publishing it first would leave that
    game's players on their installed version. A --dry-run only warns.
+   Then scans the exe with Microsoft Defender in the win11-build VM (#73, tools/defender_scan.py), the very bytes
+   read in step 2 and with new definitions. Refuses, naming the detection, when Defender flags it, on a --dry-run too;
+   refuses when the scan could not run, which a --dry-run only warns about. The dev channel is not scanned.
 5. Checks that ffbcoop.com routes /games.json.sig to the files (not the placeholder), so a launcher can
    fetch the signature. Uploads the exe under a temporary name, checks its sha256 on the server, moves it
    over launcher/FFB Co-op.exe; then games.json.sig and games.json the same way, games.json LAST, so it never
@@ -67,6 +70,7 @@ import argparse, base64, hashlib, json, os, re, struct, subprocess, sys, tempfil
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import signing  # noqa: E402  -- tools/signing.py, #21
+import defender_scan  # noqa: E402  -- tools/defender_scan.py, #73
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOST = "root@89.167.37.21"
@@ -550,6 +554,19 @@ def check_dev_manifest_names(doc, keys, published, dry_run):
         check_manifest_names({"games": games}, keys, dry_run, read=read)
 
 
+def check_defender(exe_bytes, dry_run):
+    """Refuse, before anything is signed or uploaded, an exe Defender flags or could not scan (#73)."""
+    print("scanning the exe with Defender in the win11-build VM ...", flush=True)
+    r = defender_scan.scan_bytes(exe_bytes, "publish")
+    msg = defender_scan.describe(dict(r, what="the exe"))
+    if r["verdict"] == defender_scan.CLEAN:
+        print(msg)
+    elif dry_run and r["verdict"] == defender_scan.NOT_SCANNED:
+        print(f"warning: {msg}; a real publish refuses")
+    else:
+        raise Refused(f"{msg}. Nothing was uploaded. Take it to Martin; add no Defender exclusion to get past it (#73)")
+
+
 def signing_key(dry_run):
     """The private key, checked against src/trusted_keys.h. None on a --dry-run without one."""
     try:
@@ -835,6 +852,7 @@ def publish(a):
     key = signing_key(a.dry_run)
     keys = signing.trusted_keys(REPO)
     check_manifest_names(doc, keys, a.dry_run)
+    check_defender(exe_bytes, a.dry_run)
 
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
     text = dumps(doc)
