@@ -414,7 +414,31 @@ refuses one without its name, with the warning above).
 
 - **Wrong address** — closed by #23 across games and channels' games.json, and a game's own key signs only its own manifest; a game's dev and public manifest carry the same name, so either can be served at the other's address.
 - **Replay** — closed by #23 for a games.json naming an older launcher; an older manifest of the same game, or an older games.json naming the same launcher, is still accepted (an older package would install).
-- **The launcher's own exe** is not Authenticode-signed (SmartScreen); that is a separate issue.
+- **The launcher's own exe** carries a signature of another kind, which Windows reads and the launcher does not:
+  [The exe's signature](#the-exes-signature).
+
+## The exe's signature
+
+Added by #71 (Martin, 2026-12-29, Ledung question #3562: "Start now, sign on the Mac mini"). From 6.0.0 on,
+`FFB Co-op.exe` and `FFB Co-op - dev.exe` are Authenticode-signed, so Windows names their publisher.
+
+- **Made by** Azure Artifact Signing, on magto-mini, after the build and its tests and before the Defender scan and the
+  publish (`tools/authenticode.py`; `site/README.md`, "Signing the exe"). Only the file's digest goes to the service. The
+  client secret is never in the build VM.
+- **Time-stamped by Microsoft.** The certificates last three days; the stamp shows that the signature was made within
+  them, which keeps it valid afterwards.
+- **What is published is the signed file.** games.json's sha256 and size, the Defender scan and the upload are all of the
+  signed bytes. `tools/publish.py` refuses, on both channels, an exe that is not signed, was changed after signing, is not
+  time-stamped, or is not by the publisher that `EXPECTED_PUBLISHER` in `tools/authenticode.py` names. That is the id
+  Artifact Signing gives our certificate profile, the same in each new certificate; while it is not set, nothing passes.
+  For the public exe Windows in the build VM must call the signature valid too.
+- **Still provable from the source.** A signature is the only thing added: taken off again, it leaves the file
+  `tools/vm_release_build.sh` built, whose sha256 that script prints (`tools/authenticode.py check --unsigned-sha256`).
+  The tests that read the built exe read the unsigned one.
+- **The launcher does not check it.** A self-update is checked as before, by the sha256 in the ed25519-signed games.json
+  ([Signatures](#signatures)), so an unsigned 5.0.0 updates to a signed 6.0.0.
+- **What players see:** the publisher's name in the file's properties and where Windows asks about the program. Edge or
+  SmartScreen can still warn about a new version until enough people have downloaded it.
 
 ## Dev channel
 
@@ -705,7 +729,7 @@ The console window's title is `FFB Co-op vN`; the first printed line stays `FFB 
 - Windows only, MSVC via CMake, like mewgenics-coop; it builds in the `win11-build` VM on magto-mini
   (`BUILD_HOST` in `docs/agents/LEAD-CONFIG.md`, #48).
 - A release build is repeatable (#76): two builds of one commit with `tools/vm_release_build.sh`, always in the
-  VM folder `C:\src\ffb-coop-release`, give the same sha256. The exe holds a fingerprint of its content where
+  VM folder `C:\src\ffb-coop-release`, give the same sha256, before they are signed (#71). The exe holds a fingerprint of its content where
   the build time would be. Another folder or another compiler version can give another file.
 
 ## Testing

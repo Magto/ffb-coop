@@ -13,6 +13,8 @@ What it does, in order, and what makes it refuse:
    FileVersion MAJOR.MINOR.PATCH). Refuses when there is no version resource, when FileVersion and
    ProductVersion disagree, when it is not a release version N.0.0, when --release N is given and the exe is
    not N.0.0 (set src/ffb_version.h and rebuild), or when --version is given and differs from the exe's.
+   Checks its Authenticode signature (#71, tools/authenticode.py), on a --dry-run and for the dev exe too: refuses an exe
+   that is not signed, was changed after signing, is not time-stamped or is not by the expected publisher, and says which.
 3. Builds games.json: the `launcher` block from those bytes, the games list from site/games.json.in, and
    "signed_as": "games.json" (#23, docs/SPEC.md "Signatures": the file names itself inside the signed bytes), and
    checks the result against every docs/SPEC.md rule (a file the launcher would reject is never written).
@@ -27,7 +29,8 @@ What it does, in order, and what makes it refuse:
    game's players on their installed version. A --dry-run only warns.
    Then scans the exe with Microsoft Defender in the win11-build VM (#73, tools/defender_scan.py), the very bytes
    read in step 2 and with new definitions. Refuses, naming the detection, when Defender flags it, on a --dry-run too;
-   refuses when the scan could not run, which a --dry-run only warns about. The dev channel is not scanned.
+   refuses when the scan could not run, which a --dry-run only warns about. Refuses too when Windows there does not call
+   the exe's signature valid and time-stamped (#71). The dev channel is not scanned.
 5. Checks that ffbcoop.com routes /games.json.sig to the files (not the placeholder), so a launcher can
    fetch the signature. Uploads the exe under a temporary name, checks its sha256 on the server, moves it
    over launcher/FFB Co-op.exe; then games.json.sig and games.json the same way, games.json LAST, so it never
@@ -71,6 +74,7 @@ import argparse, base64, hashlib, json, os, re, struct, subprocess, sys, tempfil
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import signing  # noqa: E402  -- tools/signing.py, #21
 import defender_scan  # noqa: E402  -- tools/defender_scan.py, #73
+import authenticode  # noqa: E402  -- tools/authenticode.py, #71
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOST = "root@89.167.37.21"
@@ -554,6 +558,15 @@ def check_dev_manifest_names(doc, keys, published, dry_run):
         check_manifest_names({"games": games}, keys, dry_run, read=read)
 
 
+def check_signed(exe_bytes, dev=False):
+    """Refuse an exe that is not signed as ours, unchanged and time-stamped (#71): the very bytes to be published."""
+    try:
+        print("the exe is " + authenticode.describe(authenticode.check(exe_bytes)))
+    except authenticode.Refused as e:
+        raise Refused(f"{e}. Sign the built exe with tools/authenticode.py sign{' --dev' if dev else ''} "
+                      "(site/README.md, \"Signing the exe\")")
+
+
 def check_defender(exe_bytes, dry_run):
     """Refuse, before anything is signed or uploaded, an exe Defender flags or could not scan (#73)."""
     print("scanning the exe with Defender in the win11-build VM ...", flush=True)
@@ -561,6 +574,9 @@ def check_defender(exe_bytes, dry_run):
     msg = defender_scan.describe(dict(r, what="the exe"))
     if r["verdict"] == defender_scan.CLEAN:
         print(msg)
+        problem = defender_scan.signature_problem(r)
+        if problem:
+            raise Refused(f"{problem} (#71). Nothing was uploaded")
     elif dry_run and r["verdict"] == defender_scan.NOT_SCANNED:
         print(f"warning: {msg}; a real publish refuses")
     else:
@@ -736,8 +752,8 @@ def publish_dev(a):
         launcher = dict(live["launcher"], url=DEV_LAUNCHER_URL)
     else:
         if not os.path.exists(a.exe):
-            raise Refused(f"missing: {a.exe} (build it first, with the dev password available: "
-                          f"cmake -B build -A x64 -DFFB_BUILD_DEV=ON, then cmake --build build --config Release)")
+            raise Refused(f"missing: {a.exe} (build it with tools/vm_dev_build.sh, then sign it with "
+                          "tools/authenticode.py sign --dev)")
         with open(a.exe, "rb") as f:
             exe = f.read()
         launcher = launcher_block(exe, DEV_LAUNCHER_URL)
@@ -746,6 +762,7 @@ def publish_dev(a):
                           "FFB Co-op - dev.exe, and bump FFB_DEV_BUILD in src/ffb_version.h")
         if a.version and a.version != launcher["version"]:
             raise Refused(f"--version {a.version} but the exe says {launcher['version']}")
+        check_signed(exe, dev=True)
     doc = build_games_json(games_in, launcher=launcher, signed_as=DEV_GAMES_SIGNED_AS)
     if not under_dev(doc["launcher"]["url"]):
         raise Refused(f"the dev launcher URL {doc['launcher']['url']} is not under {DEV_URL}/ -- a dev exe sends "
@@ -826,7 +843,7 @@ def publish_dev(a):
 def publish(a):
     run_gates(a.dry_run)
     if not os.path.exists(a.exe):
-        raise Refused(f"missing: {a.exe} (build it first: cmake --build build --config Release)")
+        raise Refused(f"missing: {a.exe} (build it with tools/vm_release_build.sh, then sign it with tools/authenticode.py sign)")
     with open(a.exe, "rb") as f:
         exe_bytes = f.read()
     with open(a.games_in, encoding="utf-8") as f:
@@ -841,6 +858,7 @@ def publish(a):
         raise Refused(f"the exe says {ver}, not a release version N.0.0 (v1 is 1.0.0) -- see docs/SPEC.md, Versions")
     if a.version and a.version != ver:
         raise Refused(f"--version {a.version} but the exe says {ver}")
+    check_signed(exe_bytes)
     try:
         live = fetch_live_games()
     except Exception as e:   # noqa: BLE001 -- any network failure
@@ -889,7 +907,7 @@ def publish(a):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--dev", action="store_true", help="publish to the dev channel, ffbcoop.com/dev/ (#26)")
-    ap.add_argument("--exe", help="the built launcher (default: build/Release/FFB Co-op.exe, or FFB Co-op - dev.exe "
+    ap.add_argument("--exe", help="the built and signed launcher (default: build/Release/FFB Co-op.exe, or FFB Co-op - dev.exe "
                                   "with --dev)")
     ap.add_argument("--no-exe", action="store_true", help="--dev: keep the live dev launcher; publish a package, or alone "
                                                             "the changed games list")
