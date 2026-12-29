@@ -16,6 +16,9 @@ The clean answer needs all of: the file's sha256 in the VM is that of the bytes 
 definitions update exited 0; MpCmdRun exited 0 and said "found no threats", and did not say it skipped anything; and the
 same command caught the EICAR test text beside it, so a scanner that would call any file clean is not believed.
 
+The last line also says what Windows makes of the file's Authenticode signature (#71): whether it is valid, whose it is
+and who time-stamped it. The exit code is the scan's alone; tools/publish.py asks signature_problem too.
+
 --live fetches games.json and the launcher it names from ffbcoop.com as a player's launcher does, and keeps the result in
 STATE_DIR: last.json, and one line per scan in log.jsonl. A detection stands, with exit 1, until a scan of that launcher is
 clean or another one is published: a later scan that could not run does not hide it. --if-due scans only when the launcher
@@ -162,14 +165,33 @@ def scan_bytes(data, who="defender-scan"):
         report = json.loads(lines[0][len("FFBSCAN "):])
     except ValueError:
         return result(NOT_SCANNED, "the VM's report could not be read", sha256)
-    return scan_verdict(report, sha256)
+    return dict(scan_verdict(report, sha256), signature=report.get("signature"))
+
+
+def signature_problem(r):
+    """None when Windows called the file's signature valid and time-stamped (#71), else why not."""
+    s = r.get("signature")
+    if not isinstance(s, dict):
+        return "the VM did not say whether the signature is valid"
+    if s.get("status") != "Valid":
+        return f"Windows says the signature is not valid: {s.get('status')}, {s.get('message')}"
+    if not s.get("stamper"):
+        return "Windows finds no time stamp on the signature"
+    if s.get("signtool_exit") not in (None, 0):   # None: there is no signtool in the VM
+        return f"signtool verify exit {s['signtool_exit']}: {' / '.join(str(s.get('signtool_text')).split(chr(10))[-4:])}"
+    return None
 
 
 def describe(r):
     defs = f" (definitions {r['definitions']})" if r["definitions"] else ""
     say = {CLEAN: "Defender found no threats in", FLAGGED: f"DEFENDER FLAGS THIS FILE as {r['detail']}:",
            NOT_SCANNED: f"NOT SCANNED, {r['detail']}:"}[r["verdict"]]
-    return f"{say} {r.get('what', 'the file')}, sha256 {r['sha256'] or 'unknown'}{defs}"
+    windows = ""
+    if r.get("signature"):
+        s = r["signature"]
+        windows = "; " + (signature_problem(r) or f"Windows says the signature is valid, by {s.get('publisher')}, "
+                                                  f"time-stamped by {s['stamper']}")
+    return f"{say} {r.get('what', 'the file')}, sha256 {r['sha256'] or 'unknown'}{defs}{windows}"
 
 
 # ---- the published launcher, once a day ------------------------------------------------------------

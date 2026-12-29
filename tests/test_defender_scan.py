@@ -67,6 +67,37 @@ class Verdict(unittest.TestCase):
         self.assertEqual(ds.scan_verdict({}, SHA)["verdict"], ds.NOT_SCANNED)
 
 
+class WindowsSignature(unittest.TestCase):
+    """What Windows says of the file's Authenticode signature (#71), beside the scan and never instead of it."""
+    VALID = {"status": "Valid", "message": "Signature verified.", "publisher": "CN=Us", "stamper": "CN=Microsoft",
+             "signtool_exit": 0, "signtool_text": "Successfully verified"}
+
+    def scan(self, signature):
+        with mock.patch.object(ds, "run_in_vm", return_value=answer(report(signature=signature))):
+            return ds.scan_bytes(DATA)
+
+    def test_valid(self):
+        for change in ({}, {"signtool_exit": None, "signtool_text": ""}):   # a VM with no signtool
+            r = self.scan(dict(self.VALID, **change))
+            self.assertEqual((r["verdict"], ds.signature_problem(r)), (ds.CLEAN, None))
+            self.assertIn("valid, by CN=Us, time-stamped by CN=Microsoft", ds.describe(r))
+
+    def test_not_valid_is_said_and_the_scan_still_counts(self):
+        for signature, why in ((dict(self.VALID, status="NotSigned", message="no signature"), "NotSigned, no signature"),
+                               (dict(self.VALID, stamper=""), "no time stamp"),
+                               (dict(self.VALID, signtool_exit=2, signtool_text="a\nnot time stamped"), "exit 2: a / not time"),
+                               ({"status": "not checked", "message": "x"}, "not checked, x")):
+            with self.subTest(why=why):
+                r = self.scan(signature)
+                self.assertEqual(r["verdict"], ds.CLEAN)
+                self.assertIn(why, ds.signature_problem(r))
+                self.assertIn(why, ds.describe(r))
+
+    def test_no_word_is_not_valid(self):
+        self.assertTrue(ds.signature_problem(self.scan(None)))
+        self.assertTrue(ds.signature_problem({"verdict": ds.NOT_SCANNED}))
+
+
 class ScanBytes(unittest.TestCase):
     def scan(self, **kw):
         with mock.patch.object(ds, "run_in_vm", **kw):

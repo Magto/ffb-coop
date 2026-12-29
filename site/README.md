@@ -81,10 +81,11 @@ The publish runs on magto-mini, from this clone or a worktree of it, and signs t
 The exe comes from the `win11-build` VM: the public exe through `tools/vm_release_build.sh [--commit <sha>]` (default
 `HEAD`, which must be on origin), the dev exe through `tools/vm_dev_build.sh` (below, "The dev channel").
 `tools/vm_release_build.sh` (#76) builds the commit twice from nothing in one fixed folder, `C:\src\ffb-coop-release`,
-fails if the two files differ or a test fails, and puts the exe in `build/Release/FFB Co-op.exe` here. To check a
-published exe against its source, run it on the release's commit and compare the sha256 (releases after 5.0.0; the VM's
-compiler must be the one that built it). It does not scan the exe for viruses;
-the publish does ("The Defender scan", below).
+fails if the two files differ or a test fails, and puts the exe in `build/unsigned/FFB Co-op.exe` here. Signing it
+("Signing the exe", below) makes `build/Release/FFB Co-op.exe`, which the publish takes. To check a published exe against
+its source, run the build on the release's commit and give the sha256 it prints to `tools/authenticode.py check FILE
+--unsigned-sha256 HEX` (6.0.0 and later; the VM's compiler must be the one that built it). The build does not scan the
+exe for viruses; the publish does ("The Defender scan", below).
 
 ```
 /Volumes/dev/venvs/ffb-coop-publish/bin/python tools/publish.py --release N --dry-run   # check everything, write site/games.json, upload nothing
@@ -102,6 +103,8 @@ refuses, and uploads nothing, when:
 
 - `tools/doc_rules.sh` or `tools/scan_rules.sh` fails or is missing;
 - the exe has no version resource, or its FileVersion and ProductVersion differ, or `--version` differs;
+- the exe is not signed, was changed after it was signed, has no time stamp or is not by the expected publisher
+  ("Signing the exe", below; on a `--dry-run` too), or Windows in the VM does not call its signature valid;
 - the exe's version is not a release version `N.0.0` (N at least 1), or `--release N` is given and the exe
   is not `N.0.0`, or N is not a release number (1, 2, 3, ...);
 - the resulting games.json breaks a rule in `docs/SPEC.md` (or `games.json.in` carries its own `launcher`);
@@ -124,7 +127,37 @@ requires a `launcher` block and at least one game, so there is no valid empty pl
 launcher treats a 404 like an unreachable server.
 
 Tests: `python -m unittest discover -s tests -p "test_*.py"` (no network, no exe needed). CI runs them
-in the `doc-rules` check, and `ctest` runs them as `test_publish` and `test_defender_scan`.
+in the `doc-rules` check, and `ctest` runs them as `test_publish`, `test_defender_scan` and `test_authenticode`.
+
+### Signing the exe (#71)
+
+What it is and why: `docs/SPEC.md`, "The exe's signature". After the build, on magto-mini, with the publish's Python:
+
+```
+/Volumes/dev/venvs/ffb-coop-publish/bin/python tools/authenticode.py sign         # build/unsigned/ -> build/Release/
+/Volumes/dev/venvs/ffb-coop-publish/bin/python tools/authenticode.py sign --dev   # the dev exe
+/Volumes/dev/venvs/ffb-coop-publish/bin/python tools/authenticode.py check "build/Release/FFB Co-op.exe" --unsigned-sha256 HEX
+```
+
+- **The client secret** comes in the environment variable `AZ_CLIENT_SECRET`, set for that one command: never in a file
+  here, on a command line or in the VM. Which account signs is in magto-mini's `~/.config/coopmods/azure-signing.json`
+  (mode 600: `client_id`, `tenant_id`, `endpoint`, `account`, `certificate_profile`). This repo is public: none of those
+  values go in it, in an issue or in a PR.
+- **When it stops** (no secret, a login or a signature that is refused, a result that fails its check) it says why, exits
+  1, and there is no exe in `build/Release/`: it deletes the one there before it starts.
+- **The expected publisher** is `EXPECTED_PUBLISHER` in `tools/authenticode.py`. To find it, or after the certificate
+  profile was made anew, run `sign --test IN OUT` on any unsigned 64-bit exe: it prints who signed and the id to put there.
+- **Java and jsign** are in `/Volumes/dev/tools/ffb-codesign/` (another folder: `FFB_CODESIGN_TOOLS`), nothing is
+  installed system-wide. To make the folder again, download these two, check their sha256, and unpack the first into
+  `temurin-jre-21.0.13.1+2/` (`tar -xzf FILE -C temurin-jre-21.0.13.1+2 --strip-components 1`) and put the second in
+  `jsign-7.7/`. A new version needs its new name, and for jsign its sha256, in `tools/authenticode.py`:
+
+| What | From | sha256 |
+|---|---|---|
+| Eclipse Temurin JRE 21.0.13.1+2 | <https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jre_aarch64_mac_hotspot_21.0.13.1_2.tar.gz> | `848feb1906c7de79de4f8391636042193fbd46eff86e26299506c4656f62c260` |
+| jsign 7.7 | <https://github.com/ebourg/jsign/releases/download/7.7/jsign-7.7.jar> | `61045bff112a523422fc0a8aa90b45c3606666608ad07b180809adc25dea4db1` |
+
+`tools/defender_scan.py FILE` also prints what Windows itself says of a file's signature. Give it public exes only.
 
 ### The Defender scan (#73)
 
@@ -168,8 +201,9 @@ build, and the release exe, never touch it.
 **Building the dev exe** (#52): on magto-mini, `tools/vm_dev_build.sh [--commit <sha>]` (default `HEAD`, which must be
 on origin). In one `vmbook` booking it sends the `win11-build` VM the build script with the password as ssh's standard
 input; the VM reads it into `FFB_DEV_PASSWORD` for the build step only and builds in a throwaway worktree,
-`C:\src\ffb-coop-devbuild`. The exe comes back to `build/Release/FFB Co-op - dev.exe` here, checked by sha256, for
-`tools/publish.py --dev`. Then, built or not, the VM deletes that worktree and searches for the password (as text,
+`C:\src\ffb-coop-devbuild`. The exe comes back to `build/unsigned/FFB Co-op - dev.exe` here, checked by sha256, for
+`tools/authenticode.py sign --dev`, which makes the `build/Release/FFB Co-op - dev.exe` that `tools/publish.py --dev`
+takes (#71); signing sends the file's digest, never the file with its password. Then, built or not, the VM deletes that worktree and searches for the password (as text,
 as UTF-16 and as the generated header's `\xNN` escapes) in every file written under `C:\src`, the user profile and
 `C:\Windows\Temp` since the job began, and in every file of any age in its clone `C:\src\ffb-coop` and in the
 profile's `.config`; it first proves the search finds the password in the build tree, so a clean result means
@@ -253,8 +287,9 @@ python tools/publish.py --dev --no-exe --package mewgenics <folder> --package-ve
 python tools/publish.py --dev --no-exe                        # the games list only, when site/dev-games.json.in changed
 ```
 
-- **The exe** is `build/Release/FFB Co-op - dev.exe`, which `tools/vm_dev_build.sh` puts there (above, "Building the
-  dev exe"; a plain build does not make it).
+- **The exe** is `build/Release/FFB Co-op - dev.exe`: `tools/vm_dev_build.sh` builds it (above, "Building the dev exe";
+  a plain build does not make it) and `tools/authenticode.py sign --dev` signs it into that folder. An exe without our
+  signature is refused, as in the public publish.
   Its version must be a dev version `N.0.D` (D at least 1): bump `FFB_DEV_BUILD` and `FFB_DEV_VERSION_STR` in
   `src/ffb_version.h` before each dev publish, or the live comparison refuses it ("bump the version"), exactly as
   for the public exe. `--release` is refused with `--dev`, and the public publish refuses a dev exe.

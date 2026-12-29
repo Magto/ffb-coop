@@ -8,8 +8,8 @@
 # clone fetches it from there. In one vmbook booking (BUILD_HOST in docs/agents/LEAD-CONFIG.md) it:
 #   1. sends tools/vm_dev_build.ps1 to the VM over win11-ssh, with the dev password as its standard input: the VM
 #      builds the dev exe in a throwaway worktree, C:\src\ffb-coop-devbuild, with -DFFB_BUILD_DEV=ON;
-#   2. copies the exe back to build/Release/FFB Co-op - dev.exe here, checked against the VM's sha256, where
-#      `python tools/publish.py --dev` finds it;
+#   2. copies the exe back to build/unsigned/FFB Co-op - dev.exe here, checked against the VM's sha256, where
+#      `python tools/authenticode.py sign --dev` finds it (#71); an older one there or in build/Release is deleted first;
 #   3. always, built or not, sends tools/vm_dev_sweep.ps1 the same way: it deletes the worktree, then searches for the
 #      password in the VM's clone C:\src\ffb-coop and the profile's .config (every file, any age) and in the files
 #      written during the job under C:\src, the user profile and C:\Windows\Temp (exit 1 if one holds it, but for the
@@ -28,7 +28,8 @@ vmbook=$vmtools/vmbook
 vmssh=$vmtools/win11-ssh
 pwfile=${FFB_DEV_PASSWORD_FILE:-$HOME/.config/coopmods/ffb-dev-password}
 exe_vm='C:\src\ffb-coop-devbuild\build\Release\FFB Co-op - dev.exe'
-exe_here="$repo/build/Release/FFB Co-op - dev.exe"
+exe_here="$repo/build/unsigned/FFB Co-op - dev.exe"
+exe_signed="$repo/build/Release/FFB Co-op - dev.exe"
 
 die() { echo "vm_dev_build: $*" >&2; exit 2; }
 
@@ -77,6 +78,7 @@ since=$(date -u -r $(( $(date +%s) - 600 )) +%Y-%m-%dT%H:%M:%SZ 2>/dev/null \
         || date -u -d "@$(( $(date +%s) - 600 ))" +%Y-%m-%dT%H:%M:%SZ)
 log=$(mktemp "${TMPDIR:-/tmp}/vm_dev_build.XXXXXX")
 trap 'rm -f "$log" "$exe_here.part"' EXIT
+rm -f "$exe_here" "$exe_signed"   # an exe left from an earlier build is never taken for this one's
 
 echo "vm_dev_build: building $sha in win11-build"
 vm_ps "$(encoded "$(cat "$here/vm_dev_build.ps1")" SHA "$sha")" < "$pwfile" | tee "$log"
@@ -90,7 +92,7 @@ if [ "$build_rc" = 0 ] && [ -n "$want" ]; then
     got=$(shasum -a 256 "$exe_here.part" | cut -d' ' -f1)
     if [ "$got" = "$want" ]; then
         mv -f "$exe_here.part" "$exe_here" && copy_rc=0
-        echo "vm_dev_build: copied the dev exe to $exe_here (sha256 $got)"
+        echo "vm_dev_build: copied the dev exe to $exe_here (unsigned sha256 $got); next: python tools/authenticode.py sign --dev"
     else
         echo "vm_dev_build: the copied exe's sha256 $got is not the VM's $want" >&2
     fi

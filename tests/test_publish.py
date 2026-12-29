@@ -1,14 +1,18 @@
 """Unit tests for tools/publish.py and tools/signing.py: the games.json writer, its signature and their
 refusals. No network, no exe needed, and never the real signing key: setUpModule points COOPMODS_SIGNING_KEY at
 RFC 8032's TEST 1 key and makes that the one trusted key. No VM either: Defender's scan (#73) answers "clean" unless a
-test says otherwise.
+test says otherwise. The made-up exes here carry no Authenticode signature (#71), so its check passes them all, but in
+ExeSignature, which runs the real one.
 
     python -m unittest discover -s tests -p "test_*.py"
 """
-import contextlib, copy, hashlib, io, json, os, struct, sys, tempfile, unittest
+import contextlib, copy, datetime, hashlib, io, json, os, struct, sys, tempfile, unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import authenticode  # noqa: E402
+import authenticode_test_exe as made  # noqa: E402
 import defender_scan  # noqa: E402
 import publish  # noqa: E402
 import signing  # noqa: E402
@@ -39,8 +43,13 @@ def write_key(path, seed, mode=0o600):
     return path
 
 
-def scanned(verdict, detail, data):
-    return defender_scan.result(verdict, detail, hashlib.sha256(data).hexdigest(), "1.469.10.0")
+WINDOWS_SAYS = {"status": "Valid", "message": "Signature verified.", "publisher": "CN=Us", "stamper": "CN=Microsoft",
+                "signtool_exit": 0, "signtool_text": ""}   # the exe's signature, as defender_scan.ps1 reports it (#71)
+REAL_CHECK = authenticode.check
+
+
+def scanned(verdict, detail, data, windows=WINDOWS_SAYS):
+    return dict(defender_scan.result(verdict, detail, hashlib.sha256(data).hexdigest(), "1.469.10.0"), signature=windows)
 
 
 def setUpModule():
@@ -50,6 +59,8 @@ def setUpModule():
                           mock.patch.object(signing, "trusted_keys", return_value=[TEST_PUB]),
                           # The test key may sign every name, as Martin's key does (#23).
                           mock.patch.object(signing, "key_rules", return_value=[(TEST_PUB, "*")]),
+                          mock.patch.object(authenticode, "check", return_value=authenticode.Signature(
+                              "Us", ["1.2.3"], datetime.datetime(2026, 12, 29), "0" * 64)),
                           mock.patch.object(defender_scan, "scan_bytes", side_effect=lambda data, who="":
                                             scanned(defender_scan.CLEAN, "found no threats", data))]
     for p in _module["patches"]: p.start()
@@ -686,6 +697,87 @@ class Upload(unittest.TestCase):
         rc, out, _ = self.defender_says(defender_scan.NOT_SCANNED, "no report from the VM", "--dry-run")
         self.assertEqual((rc, self.server.cmds), (0, []))
         self.assertIn("a real publish refuses", out)
+
+
+class ExeSignature(unittest.TestCase):
+    """#71: only an exe signed by us, unchanged and time-stamped is published, on either channel."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.service = made.Service()
+
+    tearDown = Upload.tearDown
+
+    def setUp(self):
+        Upload.setUp(self)   # the same server
+        for name, value in (("check", REAL_CHECK), ("trusted_root", lambda: self.service.root.certificate),
+                            ("EXPECTED_PUBLISHER", made.PUBLISHER_ID)):
+            p = mock.patch.object(authenticode, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.use(self.service.sign(made.exe()))
+
+    def use(self, data):
+        self.data = data
+        with open(self.exe, "wb") as f:
+            f.write(data)
+
+    def publish(self, *args):
+        """-> (exit code, output, whether anything was uploaded or games.json written)."""
+        out = io.StringIO()
+        self.server.cmds.clear()
+        where = os.path.join(self.tmp.name, "out") if "--dev" in args else self.out
+        with contextlib.redirect_stderr(out), contextlib.redirect_stdout(out), \
+                mock.patch.object(publish, "fetch_live_dev_games", return_value=None), \
+                mock.patch.object(publish, "check_dev_manifest_names"):
+            rc = publish.main(["--exe", self.exe, "--out", where, *args])
+        return rc, out.getvalue(), bool(self.server.cmds) or os.path.exists(where)
+
+    def test_what_each_channel_refuses(self):
+        other = self.service.new_publisher("Somebody else", usages=[made.CODE_SIGNING, "1.3.6.1.4.1.311.97.9.9"])
+        for args, version in (((), (6, 0, 0, 0)), (("--dry-run",), (6, 0, 0, 0)), (("--dev",), (6, 0, 1, 0)),
+                              (("--dev", "--dry-run"), (6, 0, 1, 0))):
+            bare = made.exe(version)
+            good = self.service.sign(bare)
+            for data, why in ((bare, "not signed"), (good[:700] + b"!" + good[701:], "changed after it was signed"),
+                              (self.service.sign(bare, publisher=other), "another publisher: Somebody else"),
+                              (self.service.sign(bare, stamp=False), "no time stamp")):
+                with self.subTest(args=args, why=why):
+                    self.use(data)
+                    rc, out, did = self.publish(*args)
+                    self.assertEqual((rc, did), (1, False), out)
+                    self.assertIn(why, out)
+            with self.subTest(args=args), mock.patch.object(authenticode, "EXPECTED_PUBLISHER", None):
+                self.use(good)
+                rc, out, did = self.publish(*args)
+                self.assertEqual((rc, did, "EXPECTED_PUBLISHER" in out), (1, False, True), out)
+
+    def test_the_signed_bytes_are_what_is_scanned_named_and_uploaded(self):
+        with mock.patch.object(defender_scan, "scan_bytes", side_effect=lambda data, who="":
+                               scanned(defender_scan.CLEAN, "found no threats", data)) as scan:
+            rc, out, _ = self.publish()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(scan.call_args.args[0], self.data)
+        self.assertEqual(self.server.files[publish.REMOTE + "/launcher/" + publish.EXE_NAME], self.data)
+        self.assertEqual((load(self.out)["launcher"]["sha256"], load(self.out)["launcher"]["size"]),
+                         (hashlib.sha256(self.data).hexdigest(), len(self.data)))
+        self.assertIn("unsigned sha256 " + hashlib.sha256(made.exe()).hexdigest(), out)
+
+    def test_a_signed_dev_exe_passes_the_dry_run(self):
+        self.use(self.service.sign(made.exe((6, 0, 1, 0))))
+        rc, out, _ = self.publish("--dev", "--dry-run")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("signed by Test publisher", out)
+
+    def test_windows_does_not_agree(self):
+        for windows in (None, dict(WINDOWS_SAYS, status="NotTrusted"), dict(WINDOWS_SAYS, stamper=""),
+                        dict(WINDOWS_SAYS, signtool_exit=1)):
+            for args in ((), ("--dry-run",)):
+                with self.subTest(windows=windows, args=args), \
+                        mock.patch.object(defender_scan, "scan_bytes", side_effect=lambda data, who="":
+                                          scanned(defender_scan.CLEAN, "found no threats", data, windows)):
+                    rc, out, did = self.publish(*args)
+                    self.assertEqual((rc, did, "#71" in out), (1, False, True), out)
 
 
 def dumps_bytes(doc):

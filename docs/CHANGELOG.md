@@ -5,6 +5,7 @@ closes.
 
 ## Unreleased
 
+- FFB Co-op.exe is v6 (6.0.0), and v5 updates itself to it on its next start. It is the first version that is signed, so Windows shows who published it instead of "Unknown publisher". Edge can still say that a new version isn't commonly downloaded until enough people have downloaded it. FFB Co-op - dev.exe is signed too, from 6.0.1. (#71)
 - When a virus scanner blocks a game's mod, FFB Co-op.exe says so and names the file, instead of "error 225" or asking whether the game is running. (#80)
 - When a virus scanner blocks a launcher update, FFB Co-op.exe says so, and says that the old version is still running, instead of "the new exe would not start (error 225)". (#75)
 - FFB Co-op.exe and FFB Co-op - dev.exe no longer contain the server's old name, coopmods.com: they download from ffbcoop.com and its mirror dl.ffbcoop.com only, as v4 already did. The dev channel's list now names ffbcoop.com too, so a FFB Co-op - dev.exe up to 2.0.1 can no longer update itself: download the current one by hand once. (#74)
