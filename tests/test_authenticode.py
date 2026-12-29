@@ -7,7 +7,7 @@ Artifact Signing made and Microsoft stamped).
 
     python -m unittest discover -s tests -p "test_*.py"
 """
-import contextlib, datetime, hashlib, io, json, os, stat, sys, tempfile, unittest, urllib.error, urllib.parse
+import contextlib, datetime, hashlib, http.client, io, json, os, shutil, stat, subprocess, sys, tempfile, unittest, urllib.error, urllib.parse
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -297,6 +297,15 @@ class Sign(Case):
             self.stops("no access token")
         self.assertFalse(os.path.exists(self.path("argv")))
 
+    def test_the_logins_answer_is_cut_off(self):
+        class CutOff(io.BytesIO):
+            def read(self, *_):
+                raise http.client.IncompleteRead(b'{"access_')
+        with mock.patch.object(ac.urllib.request, "urlopen", lambda *a, **k: contextlib.closing(CutOff())):
+            self.stops("no access token from Microsoft's login: IncompleteRead")
+        self.answer = urllib.error.HTTPError("https://x", 503, "Unavailable", {}, CutOff())
+        self.stops("HTTP 503, no code")
+
     def test_the_service_refuses(self):
         self.java(f'echo "jsign: 403 - Forbidden: account-1/profile-1 ${ac.TOKEN_ENV}"; exit 1')
         self.stops("jsign exit 1")
@@ -368,6 +377,29 @@ class Sign(Case):
         for same in (self.source, self.path("unsigned", "ffb co-op.EXE")):
             self.assertEqual(self.run_sign("--test", self.source, same)[0], 1)
             self.assertTrue(os.path.exists(self.source))
+
+
+@unittest.skipIf(os.name == "nt", "the builds are started from magto-mini")
+class Builds(unittest.TestCase):
+    """The build scripts leave no exe of an earlier build, signed or not, even when the new build fails."""
+
+    def test_an_older_exe_is_gone(self):
+        for script, exe in (("vm_release_build", "FFB Co-op.exe"), ("vm_dev_build", "FFB Co-op - dev.exe")):
+            with self.subTest(script=script), tempfile.TemporaryDirectory() as tmp:
+                shutil.copytree(os.path.join(os.path.dirname(HERE), "tools"), os.path.join(tmp, "tools"))
+                old = [os.path.join(tmp, "build", d, exe) for d in ("unsigned", "Release")]
+                password, vm = os.path.join(tmp, "password"), os.path.join(tmp, "win11-ssh")
+                for path, text in [(p, "old") for p in old] + [(password, "made-up\n"), (vm, "#!/bin/sh\nexit 7\n")]:
+                    os.makedirs(os.path.dirname(path), exist_ok=True)
+                    with open(path, "w") as f:
+                        f.write(text)
+                os.chmod(password, 0o600)
+                os.chmod(vm, 0o700)
+                r = subprocess.run(["bash", os.path.join(tmp, "tools", script + ".sh"), "--booked", "0" * 40],
+                                   env=dict(os.environ, FFB_VM_TOOLS=tmp, FFB_DEV_PASSWORD_FILE=password),
+                                   stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+                self.assertEqual(r.returncode, 7, r.stdout + r.stderr)   # it got as far as the VM, which failed it
+                self.assertEqual([p for p in old if os.path.exists(p)], [])
 
 
 class CheckCommand(Case):

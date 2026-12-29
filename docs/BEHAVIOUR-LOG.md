@@ -3,7 +3,7 @@
 One line per module changed, newest first: the date, the module, what it does differently now, and
 the PR.
 
-- 2026-12-29 · exe signing (`tools/authenticode.py`, new) · signs the built exe with Azure Artifact Signing and a Microsoft time stamp, from `build/unsigned/` into `build/Release/`; when anything stops it, no exe is in `build/Release/`. `check` refuses an exe that is not signed, was changed, is not time-stamped or is by another publisher, and with `--unsigned-sha256` one that is another build. The expected publisher is not set until the first real signature, and nothing passes until it is · PR for #71
+- 2026-12-29 · exe signing (`tools/authenticode.py`, new) · signs the built exe with Azure Artifact Signing and a Microsoft time stamp, from `build/unsigned/` into `build/Release/`; when anything stops it, no exe is in `build/Release/`. `check` refuses an exe that is not signed, was changed, is not time-stamped or is by another publisher, and with `--unsigned-sha256` one that is another build. · PR for #71
 - 2026-12-29 · build tooling (`tools/vm_release_build.sh`, `tools/vm_dev_build.sh`) · the exe comes back to `build/unsigned/`, no longer to `build/Release/`, and an older exe in either folder is deleted first · PR for #71
 - 2026-12-29 · publish (`tools/publish.py`) · refuses, with `--dev` and on a `--dry-run` too, an exe without our signature and time stamp; a public one also when Windows in the VM does not call it valid · PR for #71
 - 2026-12-29 · defender scan (`tools/defender_scan.py`, `tools/defender_scan.ps1`) · also reports what Windows, and signtool when it is there, say of the file's signature; verdicts and exit codes are the scan's alone, as before · PR for #71

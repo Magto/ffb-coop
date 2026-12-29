@@ -27,14 +27,14 @@ the certificate was revoked. Windows' own verdict is in tools/defender_scan.py's
 --test signs any exe into any place but build/Release, and does not ask who the publisher is: it prints it.
 """
 import argparse, collections, datetime, hashlib, json, os, re, stat, struct, subprocess, sys, tempfile
-import urllib.error, urllib.parse, urllib.request
+import http.client, urllib.error, urllib.parse, urllib.request
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Who must have signed what we publish: the id that Artifact Signing puts in every certificate of our certificate profile,
 # the same through the daily renewals (Microsoft: "Certificate profile EKU"). It is new if the profile is made anew.
-# None until the first real signature: `sign --test` prints it. While it is None, nothing passes `check` or a publish.
-EXPECTED_PUBLISHER = None
+# As `sign --test` printed it for the first real signature, 2026-12-29. Were it None, nothing would pass `check` or a publish.
+EXPECTED_PUBLISHER = "1.3.6.1.4.1.311.97.681622750.340100503.306974991.804706864"
 
 SECRET_ENV = "AZ_CLIENT_SECRET"
 CONFIG = os.path.join("~", ".config", "coopmods", "azure-signing.json")
@@ -436,11 +436,15 @@ def access_token(config, secret):
         with urllib.request.urlopen(urllib.request.Request(url, data=body), timeout=30) as r:
             token = json.loads(r.read())["access_token"]
     except urllib.error.HTTPError as e:
-        with e:
-            code = re.search(rb"AADSTS\d+", e.read())
+        try:
+            with e:
+                said = e.read()
+        except (OSError, http.client.HTTPException):   # the answer was cut off
+            said = b""
+        code = re.search(rb"AADSTS\d+", said)
         code = code.group().decode("ascii") if code else "no code"
         raise Refused(f"Microsoft refused the login (HTTP {e.code}, {code}): {LOGIN_ERRORS.get(code, 'see the code')}")
-    except (OSError, ValueError, KeyError, TypeError) as e:
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as e:
         raise Refused(f"no access token from Microsoft's login: {type(e).__name__}")
     if not isinstance(token, str) or not token:
         raise Refused("no access token from Microsoft's login: the answer holds none")
