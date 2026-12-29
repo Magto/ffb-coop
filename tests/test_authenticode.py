@@ -69,6 +69,13 @@ class Check(Case):
         self.refused(good + b"more", "changed after it was signed")
         self.refused(good[:-8], "changed after it was signed")
 
+    def test_changed_and_its_digest_in_the_signature_too(self):
+        good = S.sign(made.exe())
+        bad = good[:400] + b"!" + good[401:]
+        bad = bad.replace(made.covered(good), made.covered(bad))
+        self.assertIn(made.covered(bad), bad)
+        self.refused(bad, "the signed content was changed")
+
     def test_the_checksum_is_not_signed(self):
         # Windows leaves it out of what is signed, so another value is no change (and unsigned_bytes takes it off).
         good = bytearray(S.sign(made.exe()))
@@ -98,7 +105,10 @@ class Check(Case):
     def test_a_certificate_from_somewhere_else(self):
         # It names our publisher and carries its id, but no authority below Microsoft's root gave it out.
         self.refused(S.sign(made.exe(), publisher=S.new_publisher(issuer=made.Service().ca)), "Microsoft's root")
-        self.refused(S.sign(made.exe(), publisher=S.new_publisher(issuer=S.stamper)), "Microsoft's root")   # no authority
+        # Nor may a certificate that is no authority give one out, though it leads to the root itself.
+        self.refused(S.sign(made.exe(), publisher=S.new_publisher(issuer=S.stamper), between=[S.stamper]), "Microsoft's root")
+        ca = made.Party("Test authority 2", S.ca, ca=True)
+        ac.check(S.sign(made.exe(), publisher=S.new_publisher(issuer=ca), between=[ca]))
         self.refused(S.sign(made.exe(), publisher=S.new_publisher(usages=[made.PUBLISHER_ID])), "Microsoft's root")
 
     def test_another_publisher(self):

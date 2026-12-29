@@ -45,6 +45,11 @@ SHA256 = tlv(0x30, oid("2.16.840.1.101.3.4.2.1"), tlv(0x05))
 RSA = tlv(0x30, oid("1.2.840.113549.1.1.1"), tlv(0x05))
 
 
+def covered(data):
+    """The digest that signs exe() `data`, signed or not: of all but the two header fields and the signature table."""
+    return hashlib.sha256(data[:CHECKSUM] + data[CHECKSUM + 4:ENTRY] + data[ENTRY + 8:1024]).digest()
+
+
 class Party:
     """A key and its certificate. issuer None: a root."""
 
@@ -109,12 +114,12 @@ class Service:
     def new_publisher(self, name="Test publisher", issuer=None, usages=(CODE_SIGNING, "1.3.6.1.4.1.311.97.1.0", PUBLISHER_ID), **kw):
         return Party(name, issuer or self.ca, usages=usages, **kw)
 
-    def sign(self, data, publisher=None, stamper=None, when=NOW, stamp=True, stamped_value=None, spoil=False):
-        covered = data[:CHECKSUM] + data[CHECKSUM + 4:ENTRY] + data[ENTRY + 8:]
-        digest = tlv(0x30, SHA256, tlv(0x04, hashlib.sha256(covered).digest()))
+    def sign(self, data, publisher=None, stamper=None, when=NOW, stamp=True, stamped_value=None, spoil=False,
+             between=()):
+        digest = tlv(0x30, SHA256, tlv(0x04, covered(data)))
         content = tlv(0x30, tlv(0x30, oid("1.3.6.1.4.1.311.2.1.15")), digest)
         unsigned = (lambda value: time_stamp(stamper or self.stamper, [self.ca], stamped_value or value, when)) if stamp else b""
-        blob = signed_data(publisher or self.publisher, [self.ca], "1.3.6.1.4.1.311.2.1.4", content, unsigned, spoil)
+        blob = signed_data(publisher or self.publisher, [self.ca, *between], "1.3.6.1.4.1.311.2.1.4", content, unsigned, spoil)
         size = 8 + len(blob)
         table = struct.pack("<IHH", size, 0x200, 2) + blob + bytes(-size % 8)
         out = bytearray(data + table)
