@@ -85,6 +85,22 @@ class Check(Case):
     def test_a_spoiled_signature(self):
         self.refused(S.sign(made.exe(), spoil=True), "signature is not valid")
 
+    def test_a_signature_of_another_shape(self):
+        for how, why in (({"after": b"more"}, "something follows it"), ({"header": (0x100, 2)}, "an unknown kind"),
+                         ({"header": (0x200, 1)}, "an unknown kind"), ({"kind": "1.2.840.113549.1.7.1"}, "signed data of another kind"),
+                         ({"says": "1.2.840.113549.1.7.1"}, "is of another kind of content"), ({"signers": 2}, "2 signers")):
+            with self.subTest(how=how):
+                self.refused(S.sign(made.exe(), **how), why)
+
+    def test_the_root_had_expired(self):
+        self.patch(S, "root", made.Party("Test root", ca=True, days=9))
+        ca = made.Party("Test authority", S.root, ca=True, days=90)
+        self.patch(S, "ca", ca)
+        self.patch(S, "stamper", made.Party("Test stamper", ca, usages=[made.TIME_STAMPING], days=90))
+        exe = lambda day: S.sign(made.exe(), publisher=S.new_publisher(days=90), when=made.NOW + datetime.timedelta(days=day))
+        ac.check(exe(1))
+        self.refused(exe(20), "not Microsoft's")
+
     def test_no_time_stamp(self):
         self.refused(S.sign(made.exe(), stamp=False), "no time stamp")
 
@@ -304,8 +320,11 @@ class Sign(Case):
     def test_a_source_that_cannot_be_signed(self):
         self.write(self.source, S.sign(made.exe()))
         self.stops("signed already")
-        self.write(self.source, made.exe() + b"x")
-        self.stops("could not be taken off again")
+        checksum = bytearray(made.exe())
+        checksum[made.CHECKSUM] = 1
+        for data in (made.exe() + b"x", bytes(checksum)):
+            self.write(self.source, data)
+            self.stops("could not be taken off again")
         os.remove(self.source)
         self.stops("build it first")
         self.assertEqual(self.logins, [])
@@ -344,8 +363,11 @@ class Sign(Case):
         self.assertEqual((rc, "where a publish takes its exe" in out), (1, True))
         with open(self.dest, "rb") as f:
             self.assertEqual(f.read(), before)
-        self.assertEqual(self.run_sign("--test", self.source, self.source)[0], 1)
-        self.assertTrue(os.path.exists(self.source))
+        self.assertEqual(self.run_sign("--test", self.source, self.path("release", "x.exe"))[0], 1)   # in other letters
+        self.assertEqual(os.listdir(self.path("Release")), ["FFB Co-op.exe"])
+        for same in (self.source, self.path("unsigned", "ffb co-op.EXE")):
+            self.assertEqual(self.run_sign("--test", self.source, same)[0], 1)
+            self.assertTrue(os.path.exists(self.source))
 
 
 class CheckCommand(Case):

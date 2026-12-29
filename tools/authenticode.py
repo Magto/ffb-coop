@@ -1,7 +1,7 @@
 """Sign FFB Co-op.exe with Azure Artifact Signing, and check such a signature (#71, docs/SPEC.md "The exe's signature").
 
-    AZ_CLIENT_SECRET=... python tools/authenticode.py sign [--dev]      # build/unsigned/<exe> -> build/Release/<exe>
-    AZ_CLIENT_SECRET=... python tools/authenticode.py sign --test IN OUT
+    python tools/authenticode.py sign [--dev]      # build/unsigned/<exe> -> build/Release/<exe>
+    python tools/authenticode.py sign --test IN OUT
     python tools/authenticode.py check FILE [--unsigned-sha256 HEX]
 
 This is the signature Windows shows as the file's publisher. The ed25519 ones on games.json are tools/signing.py's.
@@ -12,7 +12,8 @@ copy and has Microsoft's time stamp server stamp it. Only the file's digest leav
 dev exe's password does not either. The copy goes to build/Release only when `check` passes on it and it is the unsigned
 file plus a signature and nothing else.
 
-The client secret is read from the environment variable AZ_CLIENT_SECRET and nowhere else. It goes to Microsoft's login
+The client secret is read from the environment variable AZ_CLIENT_SECRET and nowhere else; never type its value in a
+command. It goes to Microsoft's login
 in the request's body; jsign gets the token, not the secret, in its own environment. Neither is on a command line, in a
 file or in any output. Which account signs is in ~/.config/coopmods/azure-signing.json (mode 600), and never in this repo.
 
@@ -510,6 +511,11 @@ def sign(source, dest, any_publisher=False):
     return signed, found
 
 
+def same_path(a, b):
+    """True when a and b name one place. Letter case is ignored, as magto-mini's disks ignore it."""
+    return os.path.realpath(a).casefold() == os.path.realpath(b).casefold()
+
+
 # ---- main --------------------------------------------------------------------------------------------
 
 def main(argv=None):
@@ -534,9 +540,9 @@ def main(argv=None):
             if a.test and a.dev:
                 ap.error("--test and --dev together")
             source, name = a.test or (os.path.join(d, EXE_NAMES[a.dev]) for d in (UNSIGNED_DIR, RELEASE_DIR))
-            if a.test and os.path.realpath(os.path.dirname(os.path.abspath(name))) == os.path.realpath(RELEASE_DIR):
+            if a.test and same_path(os.path.dirname(os.path.abspath(name)), RELEASE_DIR):
                 raise Refused("--test does not sign into build/Release, where a publish takes its exe")
-            if os.path.realpath(source) == os.path.realpath(name):
+            if same_path(source, name):
                 raise Refused("IN and OUT are the same file")
             data, found = sign(source, name, any_publisher=bool(a.test))
         print(f"ok: {name}, sha256 {hashlib.sha256(data).hexdigest()}: {describe(found)}")

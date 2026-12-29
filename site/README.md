@@ -139,8 +139,9 @@ What it is and why: `docs/SPEC.md`, "The exe's signature". After the build, on m
 /Volumes/dev/venvs/ffb-coop-publish/bin/python tools/authenticode.py check "build/Release/FFB Co-op.exe" --unsigned-sha256 HEX
 ```
 
-- **The client secret** comes in the environment variable `AZ_CLIENT_SECRET`, set for that one command: never in a file
-  here, on a command line or in the VM. Which account signs is in magto-mini's `~/.config/coopmods/azure-signing.json`
+- **The client secret** comes in the environment variable `AZ_CLIENT_SECRET`: never in a file here, on a command line or
+  in the VM. By hand: `read -rs AZ_CLIENT_SECRET && export AZ_CLIENT_SECRET`, paste it, press Enter, and
+  `unset AZ_CLIENT_SECRET` afterwards. Never type the value in the command itself. Which account signs is in magto-mini's `~/.config/coopmods/azure-signing.json`
   (mode 600: `client_id`, `tenant_id`, `endpoint`, `account`, `certificate_profile`). This repo is public: none of those
   values go in it, in an issue or in a PR.
 - **When it stops** (no secret, a login or a signature that is refused, a result that fails its check) it says why, exits

@@ -72,12 +72,12 @@ class Party:
         return self.certificate.public_bytes(Encoding.DER)
 
 
-def signed_data(party, chain, kind, content, unsigned=b"", spoil=False):
+def signed_data(party, chain, kind, content, unsigned=b"", spoil=False, says=None, signers=1):
     """A SignedData by `party` over `content`, one DER element. -> (its bytes, the signature value)."""
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import padding
     body = content[2 + (content[1] & 0x7F if content[1] & 0x80 else 0):]   # without its tag and length
-    attrs = (tlv(0x30, oid("1.2.840.113549.1.9.3"), tlv(0x31, oid(kind)))
+    attrs = (tlv(0x30, oid("1.2.840.113549.1.9.3"), tlv(0x31, oid(says or kind)))
              + tlv(0x30, oid("1.2.840.113549.1.9.4"), tlv(0x31, tlv(0x04, hashlib.sha256(body).digest()))))
     value = party.key.sign(tlv(0x31, attrs), padding.PKCS1v15(), hashes.SHA256())
     if spoil:
@@ -89,7 +89,7 @@ def signed_data(party, chain, kind, content, unsigned=b"", spoil=False):
     signer = tlv(0x30, tlv(0x02, b"\1"), tlv(0x30, c.issuer.public_bytes(), tlv(0x02, serial)), SHA256, tlv(0xA0, attrs),
                  RSA, tlv(0x04, value), unsigned)
     data = tlv(0x30, tlv(0x02, b"\1"), tlv(0x31, SHA256), tlv(0x30, oid(kind), tlv(0xA0, content)),
-               tlv(0xA0, *(p.der() for p in [party, *chain])), tlv(0x31, signer))
+               tlv(0xA0, *(p.der() for p in [party, *chain])), tlv(0x31, signer * signers))
     return tlv(0x30, oid("1.2.840.113549.1.7.2"), tlv(0xA0, data))
 
 
@@ -115,13 +115,13 @@ class Service:
         return Party(name, issuer or self.ca, usages=usages, **kw)
 
     def sign(self, data, publisher=None, stamper=None, when=NOW, stamp=True, stamped_value=None, spoil=False,
-             between=()):
+             between=(), kind="1.3.6.1.4.1.311.2.1.4", after=b"", header=(0x200, 2), **how):
         digest = tlv(0x30, SHA256, tlv(0x04, covered(data)))
         content = tlv(0x30, tlv(0x30, oid("1.3.6.1.4.1.311.2.1.15")), digest)
         unsigned = (lambda value: time_stamp(stamper or self.stamper, [self.ca], stamped_value or value, when)) if stamp else b""
-        blob = signed_data(publisher or self.publisher, [self.ca, *between], "1.3.6.1.4.1.311.2.1.4", content, unsigned, spoil)
+        blob = signed_data(publisher or self.publisher, [self.ca, *between], kind, content, unsigned, spoil, **how) + after
         size = 8 + len(blob)
-        table = struct.pack("<IHH", size, 0x200, 2) + blob + bytes(-size % 8)
+        table = struct.pack("<IHH", size, *header) + blob + bytes(-size % 8)
         out = bytearray(data + table)
         struct.pack_into("<2I", out, ENTRY, len(data), len(table))
         struct.pack_into("<I", out, CHECKSUM, 0x12345)   # signing tools write one; Windows does not sign it
